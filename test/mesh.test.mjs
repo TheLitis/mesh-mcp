@@ -219,7 +219,15 @@ globalThis.reconnectFixture = restoreReconnect;
   view = await act('open', view, 'Задания');
   assert.match(view.views[0].accessibility, /Электромагнитные колебания/);
   view = await act('open', view, 'Открыть ЦДЗ');
-  view = await act('open', view, 'Перейти');
+  const opening = act('open', view, 'Перейти');
+  assert.equal(await worker.evaluate(async () => {
+    for (let i = 0; i < 30; i++) {
+      if (await chrome.action.getBadgeText({}) === 'RUN') return true;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    return false;
+  }), true);
+  view = await opening;
   assert.match(view.views[0].accessibility, /параметры определяют период LC-контура/);
   view = await act('answer', view, 'Индуктивность', 'checkbox', true);
   view = await act('answer', view, 'Ёмкость', 'checkbox', true);
