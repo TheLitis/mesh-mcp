@@ -1,6 +1,7 @@
 import { meshDom } from './dom.js';
-import { describeAssessment } from './assessment.js';
+import { describeAssessment, describeGrading } from './assessment.js';
 import { launchInPlace } from './launch.js';
+import { collectQuestionMedia } from './media.js';
 
 const endpoint = 'ws://127.0.0.1:48237/mesh';
 const reconnectAlarm = 'mesh-mcp-reconnect';
@@ -12,7 +13,10 @@ const badges = {
 };
 const meshUrl = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
 const diaryUrl = /^https:\/\/school\.mos\.ru\/diary\//i;
-const examUrl = /^https:\/\/(?:uchebnik|school)\.mos\.ru\/exam\/challenge\//i;
+const examMaterialUrl = /^https:\/\/uchebnik\.mos\.ru\/exam\/challenge\/\d+\/?$/i;
+const isExam = url => /^https:\/\/(?:uchebnik|school)\.mos\.ru\/exam\/challenge\//i.test(url) ||
+  examMaterialUrl.test(url?.split(/[?#]/)[0] ?? '');
+const libraryUrl = /^https:\/\/uchebnik\.mos\.ru\/(?:catalogue|material\/(?:[a-f\d-]{36}|(?:atomic_object|test_specification)-\d+)|(?:my_materials\/)?material_view\/(?:test_specifications|atomic_objects)\/\d+)\/?$/i;
 const routes = {
   Расписание: 'https://school.mos.ru/diary/schedules',
   Задания: 'https://school.mos.ru/diary/homeworks/homeworks',
@@ -27,6 +31,20 @@ let busy = false;
 let badgeTimer;
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function mediaFromFrame(documentId, options) {
+  let deadline;
+  try {
+    const [response] = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, world: 'ISOLATED',
+        func: collectQuestionMedia, args: [options] }),
+      new Promise(resolve => { deadline = setTimeout(() => resolve([]), 6800); }),
+    ]);
+    return response?.result;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
 
 async function trackedTests() {
   const { backgroundTests = {} } = await chrome.storage.session.get('backgroundTests');
@@ -53,10 +71,11 @@ async function restoreWorkspace() {
   const { workspace } = await chrome.storage.local.get('workspace');
   if (!workspace) return;
   const frame = await chrome.webNavigation.getFrame({ tabId: workspace.id, frameId: 0 }).catch(() => undefined);
-  if (!frame || frame.documentId !== workspace.documentId || (!diaryUrl.test(frame.url) && !examUrl.test(frame.url))) return;
+  if (!frame || frame.documentId !== workspace.documentId ||
+      !(diaryUrl.test(frame.url) || isExam(frame.url) || libraryUrl.test(frame.url.split(/[?#]/)[0]))) return;
   savedWorkspace = workspace;
   await useWorkspace(workspace.id);
-  if (examUrl.test(frame.url)) await rememberTest({ id: workspace.id }, workspace.finished);
+  if (isExam(frame.url)) await rememberTest({ id: workspace.id }, workspace.finished);
 }
 
 async function saveWorkspace(id, documentId, finished) {
@@ -126,8 +145,9 @@ async function runDom(documentId, method, args) {
   return response.result;
 }
 
-async function read({ start = 0, limit = 100, includeImages = false, query = '', includeText = true, brief = false } = {}) {
-  if (tabId === undefined) return section('Расписание', { start, limit, includeImages, query, includeText, brief });
+async function read({ start = 0, limit = 100, includeImages = false, includeMedia, audioOffset = 0, query = '', includeText = true, brief = false } = {}) {
+  if (!Number.isInteger(audioOffset) || audioOffset < 0 || audioOffset > 3600) throw new Error('Некорректное смещение аудио.');
+  if (tabId === undefined) return section('Расписание', { start, limit, includeImages, includeMedia, audioOffset, query, includeText, brief });
   const tab = await settled(tabId);
   const frames = (await chrome.webNavigation.getAllFrames({ tabId }))
     .filter(frame => meshUrl.test(frame.url)).sort((a, b) => a.frameId - b.frameId);
@@ -136,25 +156,51 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
   const assessmentTexts = [];
   const controls = [];
   const images = [];
+  const mediaPayloads = [];
   let screenshotCaptured = false;
   for (const frame of frames) {
     let response;
     try {
-      response = await runDom(frame.documentId, 'read', { snapshotId, includeImages: includeImages && images.length < 5 });
+      response = await runDom(frame.documentId, 'read', { snapshotId, includeGeometry: includeImages });
     } catch (error) {
       if (frame.frameId === 0) throw error;
       continue;
     }
-    const { controls: entries, images: frameImages, ...view } = response;
+    const { controls: entries, images: frameImages, mediaHint, ...view } = response;
     assessmentTexts.push(view.accessibility);
     if (!includeText) delete view.accessibility;
     views.push(view);
     images.push(...frameImages.slice(0, 5 - images.length));
+    const baseId = controls.length + 1;
     for (const [index, control] of entries.entries()) {
       controls.push({ ...control, index, documentId: frame.documentId, id: controls.length + 1 });
     }
+    const anonymousChoices = entries.some(control => ['radio', 'checkbox', 'option'].includes(control.kind) &&
+      /^(?:ответ без названия)?$/iu.test(control.label));
+    if (frame.url.startsWith('https://uchebnik.mos.ru/') && (isExam(frame.url) || /\/exam\//.test(frame.url)) &&
+        (includeImages || includeMedia === true || mediaHint || anonymousChoices)) {
+      try {
+        const { media = [], payloads = [] } = await mediaFromFrame(frame.documentId, {
+          snapshotId, audioOffset, includePayloads: !mediaPayloads.length &&
+            (includeImages || includeMedia === true || includeMedia !== false && anonymousChoices),
+        }) ?? {};
+        if (media.length) view.media = media.map(({ controlIndex, payloadIndexes, parts, ...item }) => {
+          const contentIndex = index => index + mediaPayloads.length + 1;
+          return { ...item, ...(Number.isInteger(controlIndex) && { controlId: baseId + controlIndex }),
+            ...(payloadIndexes?.length && { contentIndexes: payloadIndexes.map(contentIndex) }),
+            ...(parts?.length && { parts: parts.map(({ payloadIndex, ...part }) =>
+              ({ ...part, ...(Number.isInteger(payloadIndex) && { contentIndex: contentIndex(payloadIndex) }) })) }) };
+        });
+        mediaPayloads.push(...payloads);
+      } catch { /* Media from a replaced frame can be read on the next snapshot. */ }
+    }
   }
-  if (includeImages && tab.active) {
+  const anonymous = controls.filter(control => !control.disabled && ['radio', 'checkbox', 'option'].includes(control.kind) &&
+    /^(?:ответ без названия)?$/iu.test(control.label));
+  const readMedia = views.flatMap(view => view.media ?? []);
+  const visualReady = anonymous.length > 0 && anonymous.every(control => readMedia.some(item =>
+    item.controlId === control.id && item.contentIndexes?.length));
+  if (includeImages && tab.active && (!mediaPayloads.length || anonymous.length && !visualReady)) {
     try {
       const screenshot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
       const [active] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
@@ -172,9 +218,10 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
   const isDiary = new URL(tab.url).pathname.startsWith('/diary/');
   const assessment = !isDiary && describeAssessment(assessmentTexts, controls, {
     screenshot: screenshotCaptured,
-    media: controls.some(control => control.mediaUrls?.length),
+    media: visualReady,
   });
   snapshot.question = assessment?.number;
+  snapshot.format = assessment?.format;
   let matchingControls = search
     ? controls.filter(control => control.label.toLocaleLowerCase('ru').includes(search))
     : controls;
@@ -189,12 +236,13 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
         .split('\n').filter(line => line.trim() && !/^(?:Ваш ответ отправлен|Draggable item\b)/u.test(line)).join('\n');
     }
   }
-  const examLoading = examUrl.test(tab.url) &&
+  const examLoading = isExam(tab.url) &&
     assessmentTexts.some(body => /^Нужно немного подождать\s*$/imu.test(body ?? ''));
-  if (examUrl.test(tab.url)) {
+  const result = isExam(tab.url) ? describeGrading(assessmentTexts) : undefined;
+  if (isExam(tab.url)) {
     const canResume = controls.some(control => !control.disabled && /^Продолжить прохождение/iu.test(control.label));
     const isLanding = controls.some(control => !control.disabled && /^(?:Приступить|Перепройти)/iu.test(control.label));
-    const finished = assessmentTexts.some(body => /^Тест пройден\s*$/imu.test(body ?? ''));
+    const finished = Boolean(result) || assessmentTexts.some(body => /^Запрошенная страница не существует\s*$/imu.test(body ?? ''));
     const inProgress = canResume || Boolean(assessment?.progress);
     const owned = await trackedTests();
     let reusable = owned[tab.id] === true;
@@ -203,24 +251,69 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
       await rememberTest(tab, reusable);
     }
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, reusable);
-  } else if (diaryUrl.test(tab.url)) {
+  } else if (diaryUrl.test(tab.url) || libraryUrl.test(tab.url.split(/[?#]/)[0])) {
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }
   return {
     status: !examLoading && (controls.length || views.some(view => view.scoreCandidates.length)) ? 'ok' : 'page_loading_or_empty',
-    snapshotId, views, images, totalControls: controls.length,
+    snapshotId, views, images, mediaPayloads, totalControls: controls.length,
     ...(assessment && { assessment }),
+    ...(result && { result }),
     ...(search && { matchingControls: matchingControls.length }),
     controls: matchingControls.slice(start, start + limit).map(({ index, documentId, ...control }) =>
       Object.fromEntries(Object.entries(control).filter(([, value]) => value !== false))),
   };
 }
 
+function waitForPageText(path, pattern, timeout) {
+  const expectedPath = new RegExp(path);
+  const expectedText = new RegExp(pattern, 'imu');
+  const ready = () => !expectedPath.test(location.pathname) || expectedText.test(document.body?.innerText ?? '');
+  if (ready()) return true;
+  return new Promise(resolve => {
+    const observer = new MutationObserver(() => { if (ready()) complete(true); });
+    const timer = setTimeout(() => complete(false), timeout);
+    function complete(result) {
+      clearTimeout(timer);
+      observer.disconnect();
+      resolve(result);
+    }
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  });
+}
+
+async function waitForPage(path, pattern, timeout) {
+  await settled(tabId);
+  const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => undefined);
+  if (!frame?.documentId || !meshUrl.test(frame.url)) return;
+  let deadline;
+  try {
+    await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId, documentIds: [frame.documentId] }, world: 'ISOLATED',
+        func: waitForPageText, args: [path.source, pattern.source, timeout] }).catch(() => {}),
+      new Promise(resolve => { deadline = setTimeout(resolve, timeout); }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+function waitForDiary(name) {
+  if (name === 'Задания') {
+    return waitForPage(/^\/diary\/homeworks\/homeworks$/,
+      /^(?:(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье), \d{1,2} [а-яё]+|(?:домашних )?заданий нет|нет (?:домашних )?заданий)\.?\s*$/imu,
+      3500);
+  }
+  return waitForPage(/^\/diary\/schedules(?:\/(?:day|week|month))?$/,
+    /^(?:уроков и мероприятий (?:нет|на этот день не найдено)|\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2})\s*$/imu,
+    3500);
+}
+
 async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
   await restoreWorkspace();
   const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  const onExam = diary && examUrl.test(diary.url ?? '');
+  const onExam = diary && isExam(diary.url);
   let reusable = onExam && (await trackedTests())[diary.id] === true;
   if (onExam && !reusable) {
     tabId = diary.id;
@@ -228,7 +321,7 @@ async function section(name, options) {
     if (exam.status === 'page_loading_or_empty') throw new Error('Плеер ещё загружается. Повторите вызов Дневника после загрузки.');
     reusable = (await trackedTests())[diary.id] === true;
   }
-  if (diary && (diaryUrl.test(diary.url ?? '') || reusable)) {
+  if (diary && (diaryUrl.test(diary.url ?? '') || libraryUrl.test(diary.url?.split(/[?#]/)[0] ?? '') || reusable)) {
     tabId = diary.id;
     const url = new URL(diary.url);
     const sectionUrl = url.origin + url.pathname;
@@ -247,34 +340,78 @@ async function section(name, options) {
     tabId = (await chrome.tabs.create({ url: routes[name], active: false })).id;
     await useWorkspace(tabId);
   }
+  await waitForDiary(name);
   return readAfterNavigation(options);
 }
 
 async function readAfterNavigation(options, retries = 4, ready = view => view.status !== 'page_loading_or_empty') {
-  let view = await read(options);
+  const withMedia = options?.includeMedia === true || options?.includeImages === true;
+  const probe = withMedia ? { ...options, includeImages: false, includeMedia: false } : options;
+  let view = await read(probe);
   for (let i = 0; !ready(view) && i < retries; i++) {
     await delay(250);
-    view = await read(options);
+    view = await read(probe);
   }
+  if (withMedia && ready(view)) return read(options);
   return view;
 }
 
-async function openDiaryTest(tab, item, args) {
+async function openLibraryMaterial(material, search) {
+  if (typeof material !== 'string' || (!libraryUrl.test(material) && !examMaterialUrl.test(material))) {
+    throw new Error('Укажите ссылку на нативный материал Библиотеки МЭШ без параметров.');
+  }
+  const uri = new URL(material);
+  if (search !== undefined) {
+    if (uri.pathname.replace(/\/$/, '') !== '/catalogue' || typeof search !== 'string' || !search.trim() || search.length > 120) {
+      throw new Error('Запрос поиска можно передать только для каталога Библиотеки.');
+    }
+    uri.searchParams.set('search', search.trim());
+  }
+  await restoreWorkspace();
+  const workspace = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
+  const originPath = workspace?.url?.split(/[?#]/)[0] ?? '';
+  if (workspace && workspace.url === uri.href) {
+    tabId = workspace.id;
+  } else if (workspace && !workspace.active && (libraryUrl.test(originPath) || diaryUrl.test(originPath) ||
+      isExam(originPath) && (await trackedTests())[workspace.id] === true)) {
+    tabId = workspace.id;
+    await chrome.tabs.update(tabId, { url: uri.href });
+    const owned = await trackedTests();
+    delete owned[tabId];
+    await chrome.storage.session.set({ backgroundTests: owned });
+  } else {
+    tabId = (await chrome.tabs.create({ url: uri.href, active: false })).id;
+    await useWorkspace(tabId);
+  }
+  if (!isExam(uri.href)) {
+    await waitForPage(/^\/(?:material\/|catalogue)/, /^(?:Описание|ДОПОЛНИТЕЛЬНАЯ ИНФОРМАЦИЯ|Запрошенная страница не существует|По релевантности)\s*$/imu, 1700);
+  }
+  return readAfterNavigation(undefined, 12);
+}
+
+async function openTestFromCard(tab, item, args, library = false) {
   if (tab.id !== diaryTabId) {
-    throw new Error('Откройте карточку через mesh_homework, чтобы тест запустился в фоновой вкладке.');
+    throw new Error('Откройте карточку через MCP, чтобы тест запустился в фоновой вкладке.');
   }
   const marker = crypto.randomUUID();
-  await runDom(item.documentId, 'markLaunch', { snapshotId: args.snapshotId, index: item.index, marker });
+  await runDom(item.documentId, 'markLaunch', { snapshotId: args.snapshotId, index: item.index, marker, library });
   let launch;
   try {
     [launch] = await chrome.scripting.executeScript({
-      target: { tabId, documentIds: [item.documentId] }, world: 'MAIN', func: launchInPlace, args: [marker],
+      target: { tabId, documentIds: [item.documentId] }, world: 'MAIN', func: launchInPlace, args: [marker, library],
     });
   } catch (error) {
     const current = await chrome.tabs.get(tab.id);
     if (!current.pendingUrl && current.url === tab.url) throw error;
   }
   if (launch?.result?.url) await chrome.tabs.update(tab.id, { url: launch.result.url });
+  if (launch?.result?.blockedPath) {
+    const target = new URL(launch.result.blockedPath);
+    if (target.hostname === 'uchebnik.mos.ru') {
+      return { ...(await read()), launchStatus: { status: 'unrecognized_player', path: target.pathname } };
+    }
+    throw new Error('Материал открывается в другом плеере (' + target.hostname + ').');
+  }
   if (!launch?.result?.url && !launch?.result?.submitted) {
     const current = await chrome.tabs.get(tab.id);
     if (!current.pendingUrl && current.url === tab.url) {
@@ -285,14 +422,14 @@ async function openDiaryTest(tab, item, args) {
   let view;
   try {
     view = await readAfterNavigation(undefined, 18);
-    for (let i = 0; i < 12 && !view.views.some(v => examUrl.test(v.url)); i++) {
+    for (let i = 0; i < 12 && !view.views.some(v => isExam(v.url)); i++) {
       await delay(200);
       view = await readAfterNavigation();
     }
   } catch (error) {
     if ((await chrome.tabs.get(tab.id).catch(() => undefined))?.id !== tab.id) throw error;
   }
-  if (!view?.views.some(v => examUrl.test(v.url))) {
+  if (!view?.views.some(v => isExam(v.url))) {
     const frame = await chrome.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => undefined);
     const host = frame?.url.startsWith('https://') ? new URL(frame.url).hostname : undefined;
     await chrome.tabs.update(tab.id, { url: tab.url });
@@ -320,30 +457,40 @@ async function act(method, args) {
   }
   const diaryLaunch = method === 'open' && item.kind === 'button' && item.label === 'Перейти' &&
     diaryUrl.test(tab.url);
+  const libraryLaunch = method === 'open' && item.kind === 'button' && item.label === 'Запустить' &&
+    libraryUrl.test(tab.url.split(/[?#]/)[0]);
   const question = snapshot.question;
+  const dropdownSelection = method === 'answer' && snapshot.format === 'dropdownGaps' &&
+    ['radio', 'checkbox', 'option'].includes(item.kind);
   snapshot = undefined;
-  if (diaryLaunch) return openDiaryTest(tab, item, args);
+  if (diaryLaunch || libraryLaunch) return openTestFromCard(tab, item, args, libraryLaunch);
   const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
   if (result.url) {
-    if (tab.id === diaryTabId && diaryUrl.test(result.url)) {
+    if (tab.id === diaryTabId && (diaryUrl.test(result.url) || libraryUrl.test(result.url.split(/[?#]/)[0]))) {
       await chrome.tabs.update(tab.id, { url: result.url });
     } else {
       const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
       tabId = opened.id;
-      if (examUrl.test(result.url)) await rememberTest(opened);
+      if (isExam(result.url)) await rememberTest(opened);
     }
   }
   if (method === 'finish') await delay(100);
-  if (method === 'open' && item.label === 'Открыть историю прохождений' && examUrl.test(tab.url)) {
-    return readAfterNavigation(undefined, 5, view => view.views.some(page =>
-      /(?:^|\n)(?:Попытка №|Нет (?:попыток|прохождений))/iu.test(page.accessibility ?? '')));
+  if (method === 'open' && item.label === 'Открыть историю прохождений' && isExam(tab.url)) {
+    await waitForPage(/^\/exam\/challenge\//, /^(?:Попытка №|Нет (?:попыток|прохождений))/imu, 1250);
+    return readAfterNavigation();
+  }
+  if (method === 'open' && isExam(tab.url) && /^(?:Приступить|Продолжить прохождение|Перепройти)/u.test(item.label)) {
+    return readAfterNavigation({ brief: true, includeMedia: args.includeMedia }, 12,
+      view => Boolean(view.assessment && !view.assessment.gaps?.includes('noAnswerControls')));
   }
   if (method === 'open' && question && /^(?:\d+|Далее|Назад)$/u.test(item.label)) {
     const target = item.label === 'Далее' ? question + 1 : item.label === 'Назад' ? question - 1 : Number(item.label);
-    return readAfterNavigation(undefined, 4, view => view.assessment?.number === target &&
+    return readAfterNavigation({ includeMedia: args.includeMedia }, 4, view => view.assessment?.number === target &&
       (!view.assessment.gaps?.includes('noAnswerControls') || view.controls.some(control => control.label === 'Изменить ответ')));
   }
-  return readAfterNavigation(method === 'answer' && examUrl.test(tab.url) ? { brief: true } : undefined);
+  if (dropdownSelection) return readAfterNavigation({ brief: true }, 4, view =>
+    view.controls.some(control => control.kind === 'combobox' || control.label === 'Ответить'));
+  return readAfterNavigation({ brief: method === 'answer' && isExam(tab.url), includeMedia: args.includeMedia });
 }
 
 function setMatchingViewport(compact) {
@@ -426,7 +573,8 @@ async function answerQuestion(args) {
     }
   }
   outcome ??= await runDom(documentId, 'answerQuestion', { ...args, answers, order });
-  const options = { brief: true, includeText: !outcome.saved || outcome.advanced };
+  const options = { brief: true, includeText: !outcome.saved || outcome.advanced,
+    ...(outcome.advanced && { includeMedia: args.includeMedia }) };
   const view = outcome.advanced
     ? await readAfterNavigation(options, 4, next => Boolean(next.assessment && !next.assessment.gaps?.includes('noAnswerControls')))
     : await readAfterNavigation(options);
@@ -434,6 +582,10 @@ async function answerQuestion(args) {
 }
 
 async function dispatch({ method, args }) {
+  if (method === 'reloadExtension') {
+    setTimeout(() => chrome.runtime.reload(), 150);
+    return { reloading: true };
+  }
   if (method === 'tabCounts') {
     await restoreWorkspace();
     const [tabs, exams] = await Promise.all([chrome.tabs.query({}), trackedTests()]);
@@ -454,6 +606,7 @@ async function dispatch({ method, args }) {
     return read({ brief: true, ...args });
   }
   if (method === 'section') return section(args.name);
+  if (method === 'openLibraryMaterial') return openLibraryMaterial(args.url, args.search);
   if (method === 'answerQuestion') return answerQuestion(args);
   if (['answer', 'open', 'finish'].includes(method)) return act(method, args);
   throw new Error('Неизвестная операция MCP.');

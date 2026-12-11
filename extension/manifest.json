@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "МЭШ MCP",
-  "version": "0.6.6",
+  "version": "0.7.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1qQjTWDuQiBC+jqwfFqLyEa0F2i+hFOVSBxFbERMnAEt/WynBjWpQv4rFz1bw5SQnANvomJK3+5vT8e95XxNz64VSOq2znX0crcumXcdJPe7Avm/GYRTqZEcSBqrR0EN0MPMw9baiYgxsB82ujDnUSVsfKtCYJ1GewfZX/3BHx1HswwI+Mwt6eTXzAHbutfTC9IkD1pjLQ42blOIH22S3gnpxOlSoWi8bHeSKCOMyysTDzuNI+bgHJUFF2wdM7J03zjg5mjHzCIg4uFJzZ6Q5ZBCt6+BwTs/Zj8ZftFQQ8xOachTmltaz1ILUQmLxx+q56yNUQFjTT0dWuOIsc3JdwIDAQAB",
   "minimum_chrome_version": "120",
   "description": "Доступ локального MCP к видимым элементам Дневника и Библиотеки МЭШ",

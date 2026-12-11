@@ -4,9 +4,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bridgePort, initializeExtension, readToken, startBridge } from './bridge.mjs';
 
 const bridgePath = fileURLToPath(new URL('./bridge.mjs', import.meta.url));
-const homeworkDate = /^(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье), \d{1,2} [а-яё]+\s*$/imu;
-const homeworkEmpty = /^(?:(?:домашних )?заданий нет|нет (?:домашних )?заданий)\.?\s*$/imu;
-const scheduleContent = /^(?:уроков и мероприятий (?:нет|на этот день не найдено)|\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2})\s*$/imu;
 
 export class ExtensionMesh {
   #port;
@@ -73,32 +70,18 @@ export class ExtensionMesh {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error);
-    const { images = [], ...data } = payload.result;
-    return { ...data, images: images.map(image => Buffer.from(image, 'base64')) };
+    const { images = [], mediaPayloads = [], ...data } = payload.result;
+    return { ...data, mediaPayloads, images: images.map(image => Buffer.from(image, 'base64')) };
   }
 
   openDiary() { return this.section('Расписание'); }
 
-  async section(name) {
-    let view = await this.#call('section', { name });
-    const isHomework = name === 'Задания';
-    const sectionPath = isHomework ? /^\/diary\/homeworks\/homeworks$/ : /^\/diary\/schedules(?:\/(?:day|week|month))?$/;
-
-    const deadline = performance.now() + 3500;
-    while (performance.now() < deadline) {
-      const page = view.views[0];
-      if (page && !sectionPath.test(new URL(page.url).pathname)) break;
-      const body = page?.accessibility ?? '';
-      if (isHomework ? homeworkDate.test(body) || homeworkEmpty.test(body) : scheduleContent.test(body)) break;
-      await sleep(180);
-      view = await this.inspect({ brief: false });
-    }
-    return view;
-  }
+  section(name) { return this.#call('section', { name }); }
 
   inspect(options) { return this.#call('read', options); }
-  activate(snapshotId, id, finishing) {
-    return this.#call(finishing ? 'finish' : 'open', { snapshotId, id });
+  openLibraryMaterial(url, search) { return this.#call('openLibraryMaterial', { url, search }); }
+  activate(snapshotId, id, finishing, includeMedia) {
+    return this.#call(finishing ? 'finish' : 'open', { snapshotId, id, includeMedia });
   }
   answer(snapshotId, id, value, targetId) {
     return this.#call('answer', { snapshotId, id, value, targetId });

@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.6.6' }, {
+const server = new McpServer({ name: 'mesh', version: '0.7.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника. ' +
@@ -23,6 +23,8 @@ const pageOptions = {
   start: z.number().int().nonnegative().optional().describe('Смещение списка элементов, начиная с нуля'),
   limit: z.number().int().min(1).max(250).optional(),
   includeImages: z.boolean().optional().describe('Добавить видимые иллюстрации и формулы из области задания'),
+  includeMedia: z.boolean().optional().describe('Добавить содержимое видимых медиа, если оно доступно. false оставляет только метаданные.'),
+  audioOffset: z.number().int().min(0).max(3600).optional().describe('Начало фрагмента длинного аудио в секундах при includeMedia=true'),
   query: z.string().max(200).optional().describe('Показать элементы, в чьей подписи есть этот текст'),
   includeText: z.boolean().optional().describe('Укажите false, если повторно нужны только элементы и балл'),
   challengeId: z.string().regex(/^\d{1,15}$/).optional().describe('Выбрать уже открытую вкладку ЦДЗ по номеру теста'),
@@ -33,10 +35,13 @@ function register(name, description, inputSchema, action, readOnlyHint = false) 
   server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint } }, args =>
     mesh.run(async () => {
       try {
-        const { images = [], ...data } = await action(args);
+        const { images = [], mediaPayloads = [], ...data } = await action(args);
         return {
           content: [
             { type: 'text', text: JSON.stringify(data) },
+            ...mediaPayloads.map(({ base64, mimeType }) => ({
+              type: mimeType.startsWith('audio/') ? 'audio' : 'image', data: base64, mimeType,
+            })),
             ...images.map(image => ({ type: 'image', data: image.toString('base64'), mimeType: 'image/png' })),
           ],
         };
@@ -54,12 +59,18 @@ register('mesh_schedule', 'Открыть раздел «Расписание» 
   'Смена дня и недели выполняется через элементы из снимка.', {}, () => mesh.section('Расписание'));
 register('mesh_homework', 'Открыть раздел «Задания» и прочитать показанные даты, предметы и задания. ' +
   'Карточки и фильтры можно открыть по ID из снимка.', {}, () => mesh.section('Задания'));
+register('mesh_open_library_material', 'Открыть тест, тестовое задание или каталог uchebnik.mos.ru в фоновой вкладке.',
+  { url: z.string().url().max(250), search: z.string().trim().min(1).max(120).optional() }, ({ url, search }) => {
+    if (!(mesh instanceof ExtensionMesh)) throw new Error('Открытие материала доступно через расширение Chrome.');
+    return mesh.openLibraryMaterial(url, search);
+  });
 register('mesh_read', 'Прочитать текущую страницу, карточку ДЗ или вопрос теста, включая видимые варианты ' +
   'и элементы управления. Для результатов возвращает строки с возможными баллами. ' +
   'Если ответ на вопрос известен, сохраните его одним вызовом mesh_answer_question.',
   pageOptions, options => mesh.inspect(options), true);
 register('mesh_open_element', 'Открыть день, неделю, задание, тест или вопрос по ID видимого элемента.',
-  reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id));
+  { ...reference, includeMedia: pageOptions.includeMedia }, ({ snapshotId, id, includeMedia }) =>
+    mesh.activate(snapshotId, id, false, includeMedia));
 register('mesh_answer', 'Выбрать вариант ответа по ID или заполнить видимое поле. ' +
   'Если известен готовый ответ на вопрос, вызовите mesh_answer_question. ' +
   'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку. ' +
@@ -85,6 +96,7 @@ register('mesh_answer_question', 'Заполнить и сохранить од�
     })).min(1).max(25).optional(),
     order: z.array(reference.id).min(2).max(50).optional(),
     advance: z.boolean().optional(),
+    includeMedia: pageOptions.includeMedia,
   },
   args => {
     if (!(mesh instanceof ExtensionMesh)) throw new Error('Сохранение вопроса одним вызовом доступно через расширение Chrome.');

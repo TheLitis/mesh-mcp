@@ -142,5 +142,16 @@ export async function startBridge(port = bridgePort) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await startBridge();
+  if (process.argv.includes('--reload-extension')) {
+    const response = await fetch(`http://127.0.0.1:${bridgePort}/call`, {
+      method: 'POST', headers: { authorization: 'Bearer ' + await readToken(), 'content-type': 'application/json' },
+      body: JSON.stringify({ method: 'reloadExtension', args: {}, waitMs: 1200 }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.result?.reloading) throw new Error(payload.error ?? 'Chrome не подтвердил перезагрузку.');
+    console.log('Расширение МЭШ MCP перезагружается.');
+  } else {
+    await startBridge();
+  }
 }

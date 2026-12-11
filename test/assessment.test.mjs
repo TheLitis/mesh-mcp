@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { describeAssessment } from '../extension/assessment.js';
+import { describeAssessment, describeGrading } from '../extension/assessment.js';
 import { meshDom } from '../extension/dom.js';
 
 const instructions = [
@@ -41,6 +41,62 @@ test('сообщает об анонимных вариантах и недос�
   assert.equal(describeAssessment(choice, controls, { screenshot: true }).gaps, undefined);
   assert.deepEqual(describeAssessment(['ЗАДАНИЕ 3\nЗаполните пропуски подходящими по смыслу элементами'],
     [{ kind: 'div', label: 'Слово', matching: true }]).gaps, ['missingDropTargets']);
+});
+
+test('различает сохранение открытого ответа и ожидание проверки учителем', async t => {
+  assert.deepEqual(describeGrading(['Тест пройден\nОжидает проверки']),
+    { status: 'pending_manual_review', label: 'Ожидает проверки' });
+  assert.deepEqual(describeGrading(['Тест пройден\n1\n/1\nбалл']), { status: 'graded', earned: 1, maximum: 1 });
+  assert.equal(describeGrading(['Объясните, как выполняется проверка.']), undefined);
+  assert.equal(describeGrading(['Вы уверены, что хотите выйти?\nТест завершён\nна 100%']), undefined);
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <main><p>ЗАДАНИЕ 1</p><p>Введите ответ в текстовое поле</p><textarea aria-label="Развёрнутый ответ"></textarea>
+    <input type="file"><button onclick="this.textContent='Изменить ответ'">Ответить</button></main>` }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+  const reply = await page.evaluate(async () => {
+    const snapshotId = 'response';
+    const { controls } = await globalThis.fixtureMeshDom('read', { snapshotId });
+    if (controls.some(control => control.kind === 'file')) throw new Error('Вложения управляются отдельно');
+    const index = controls.findIndex(control => control.editable);
+    return globalThis.fixtureMeshDom('answerQuestion', { snapshotId, answers: [{ index, value: 'Первая строка.\nВторая строка.' }] });
+  });
+  assert.deepEqual(reply, { applied: 1, saved: true, advanced: false });
+  assert.equal(await page.locator('textarea').inputValue(), 'Первая строка.\nВторая строка.');
+});
+
+test('привязывает события к указанным датам и проверяет каждое размещение', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <main><p>ЗАДАНИЕ 1</p><p>Распределите события по времени</p>
+      <div id="timeline"><div data-timeline-slot="1" data-timeline-date="1302 г."></div>
+      <div data-timeline-slot="2" data-timeline-date="1309 г."></div></div>
+      <div id="pool"><div draggable="true">Переезд</div><div draggable="true">Первый созыв</div></div>
+      <button onclick="this.textContent='Изменить ответ'">Ответить</button>
+    </main><style>[data-timeline-slot] {min-height: 48px; min-width: 120px; border: 1px solid}</style>
+    <script>
+      let carried;
+      document.ondragstart = event => { carried = event.target; };
+      document.ondrop = event => { event.target.append(carried); };
+    </script>` }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+  const reply = await page.evaluate(async () => {
+    const snapshotId = 'timeline';
+    const { controls } = await globalThis.fixtureMeshDom('read', { snapshotId });
+    const index = label => controls.findIndex(control => control.label === label);
+    return globalThis.fixtureMeshDom('answerQuestion', { snapshotId, answers: [
+      { index: index('Переезд'), pairIndex: index('1309 г.') },
+      { index: index('Первый созыв'), pairIndex: index('1302 г.') },
+    ] });
+  });
+  assert.deepEqual(reply, { applied: 2, saved: true, advanced: false });
+  assert.deepEqual(await page.locator('[data-timeline-slot]').allInnerTexts(), ['Первый созыв', 'Переезд']);
 });
 
 test('читает нарисованные варианты и сохраняет пару с визуальным пропуском', async t => {

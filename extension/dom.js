@@ -31,10 +31,14 @@ export async function meshDom(method, args) {
   const interrupted = 'Вы начали работать во вкладке МЭШ. Обновите снимок перед продолжением.';
   const taskText = document.body?.innerText ?? '';
   const matching = /Установите соответствие|Сопоставьте|Распределите по группам/iu.test(taskText);
-  const ordering = /Распределите объекты по порядку|Расставьте этапы|Лента времени|Расположите события на ленте времени/iu.test(taskText);
+  const timeline = /(?:^|\n)(?:Лента времени|Расположите события на ленте времени|Распределите события по времени|Расстановка дат на временной ленте)/iu.test(taskText);
+  const ordering = /Распределите объекты по порядку|Расставьте этапы/iu.test(taskText);
+  const openResponse = /(?:^|\n)(?:Открытый ответ|Дайте разв[её]рнутый ответ|Введите ответ в текстовое поле|Ответ с ручной проверкой)/iu.test(taskText);
   const fill = /Заполните пропуски подходящими|Подстановка (?:слов|элементов)/iu.test(taskText);
   const table = /Заполните пустые ячейки таблицы/iu.test(taskText);
   const dropdownGaps = /Выберите подходящий вариант в выпадающем списке/iu.test(taskText);
+  const catalogueFilters = location.pathname === '/catalogue' ?
+    ',[class*="_dropdownLabel_"]' : '';
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
   const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
@@ -59,16 +63,34 @@ export async function meshDom(method, args) {
         element.hasAttribute('aria-dropeffect'));
   }
 
+  function timelineTarget(element) {
+    if (!timeline || !element.matches('div,span,li,td,[role=button]') || element.matches('[draggable=true]')) return false;
+    return element.matches('.PlayerTimelineDesktop-droppableBox,[data-timeline-slot],[data-timeline-date],[data-date][aria-dropeffect]');
+  }
+
+  function timelineDate(element) {
+    for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (node.querySelectorAll('.PlayerTimelineDesktop-droppableBox').length > 1) break;
+      const date = node.querySelector('.PlayerTimelineItem-text');
+      if (date?.innerText.trim()) return date.innerText.trim();
+    }
+    const explicit = element.getAttribute('data-timeline-date');
+    if (explicit) return explicit;
+    const pool = Array.from(document.querySelectorAll('.PlayerTimelineDesktop-droppableBox'));
+    const dates = [...new Set(taskText.split('\n').map(normalize).filter(line => /^\d{1,4}\s*г\.$/iu.test(line)))];
+    return pool.length === dates.length ? dates[pool.indexOf(element)] : undefined;
+  }
+
   function targetVisible(element) {
     return visible(element) || (fillTarget(element) && painted(element) &&
       (!displayModal || displayModal.contains(element)));
   }
 
   function matchingTarget(element) {
-    if (ordering && (element.matches('[aria-roledescription=sortable], [data-rbd-draggable-id], [data-rfd-draggable-id]') ||
+    if ((ordering || timeline) && (element.matches('[aria-roledescription=sortable], [data-rbd-draggable-id], [data-rfd-draggable-id]') ||
         element.matches('button,[role=button]') && /^\d+\.\s/u.test(normalize(element.innerText)))) return true;
-    if (fillTarget(element)) return true;
-    if ((!matching && !fill) || !(element instanceof HTMLElement || element instanceof SVGElement) ||
+    if (fillTarget(element) || timelineTarget(element)) return true;
+    if ((!matching && !fill && !timeline) || !(element instanceof HTMLElement || element instanceof SVGElement) ||
         element.matches('a,button,input,textarea,select,header *,nav *') ||
         element.closest('a,button,header,nav')) return false;
     if (element.matches(handles)) return true;
@@ -106,8 +128,9 @@ export async function meshDom(method, args) {
     const formLabel = Array.from((input || element).labels || [], label => label.innerText).join(' ');
     const isMatch = matchingTarget(element);
     const placeholder = fillTarget(element);
+    const dropTarget = timelineTarget(element);
     const visualChoice = choices.includes(kind) && (!formLabel || formLabel === 'Ответ без названия');
-    const rect = isMatch || args.includeImages && visualChoice ? element.getBoundingClientRect() : undefined;
+    const rect = isMatch || (args.includeImages || args.includeGeometry) && visualChoice ? element.getBoundingClientRect() : undefined;
     const cell = table ? element.closest('td, [role=cell]') : undefined;
     const rowLabel = cell && normalize(cell.parentElement.firstElementChild?.innerText);
     const dropdown = cell && cell !== cell.parentElement.firstElementChild &&
@@ -115,11 +138,12 @@ export async function meshDom(method, args) {
         element.hasAttribute('aria-expanded') || element === cell ||
         getComputedStyle(element).cursor === 'pointer');
     const label = [
-      element.getAttribute('aria-label'), labelled, formLabel, element.innerText,
+      dropTarget ? timelineDate(element) : '', element.getAttribute('aria-label'), labelled, formLabel, element.innerText,
       element.getAttribute('placeholder'), element.title, kind === 'submit' ? element.value : '',
       dropdown ? rowLabel : '', isMatch ? element.getAttribute('alt') : '',
       isMatch ? element.querySelector('img')?.getAttribute('alt') : '',
-      placeholder ? 'Место для ответа' : isMatch ? 'Элемент соответствия' : '',
+      dropTarget ? element.getAttribute('data-timeline-date') || 'Место на ленте времени' :
+        placeholder ? 'Место для ответа' : isMatch ? 'Элемент соответствия' : '',
     ].map(normalize).find(Boolean)?.slice(0, 300) ?? '';
     const editable = (element === input && ['text', 'number', 'search', 'tel'].includes(kind)) ||
       kind === 'textarea' || element.isContentEditable;
@@ -144,6 +168,7 @@ export async function meshDom(method, args) {
       href: anchor?.href, opensTab: anchor?.target === '_blank',
       ...(isMatch && { matching: true }),
       ...(placeholder && { placeholder: true }),
+      ...(dropTarget && { dropTarget: true }),
       ...(rect && { x: Math.round(rect.left), y: Math.round(rect.top),
         width: Math.round(rect.width), height: Math.round(rect.height) }),
       ...(media.length && { mediaUrls: media }),
@@ -151,17 +176,17 @@ export async function meshDom(method, args) {
   }
 
   if (method === 'read') {
-    const extra = matching || ordering || fill ? ',div,span,p,li,td,img,svg,[draggable]' :
+    const extra = matching || ordering || fill || timeline ? ',div,span,p,li,td,img,svg,[draggable]' :
       table ? ',td,td div,td span,[role=cell]' : '';
-    const candidates = document.querySelectorAll(selector + extra);
+    const candidates = document.querySelectorAll(selector + extra + catalogueFilters);
     let entries = Array.from(candidates).flatMap(element => {
       if (!targetVisible(element)) return [];
       const data = describe(element);
-      return data && (element.matches(selector) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
+      return data && (element.matches(selector + catalogueFilters) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
-    if (fill) {
-      const placeholders = entries.filter(entry => entry.data.placeholder);
-      entries = entries.filter(entry => !entry.data.placeholder || !placeholders.some(other =>
+    if (fill || timeline) {
+      const placeholders = entries.filter(entry => entry.data.placeholder || entry.data.dropTarget);
+      entries = entries.filter(entry => !(entry.data.placeholder || entry.data.dropTarget) || !placeholders.some(other =>
         other !== entry && entry.element.contains(other.element)));
     }
     globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
@@ -213,9 +238,18 @@ export async function meshDom(method, args) {
       accessibility: [body.slice(0, 36000), ...illustrations,
         ...(args.includeImages ? mediaUrls(document) : [])].join('\n').slice(0, 38000),
       scoreCandidates, images, truncated: body.length > 36000,
+      mediaHint: Array.from(document.querySelectorAll('img,canvas,svg[role=img],audio,video')).some(element => {
+        if (!painted(element) || element.closest('nav,header,footer')) return false;
+        if (element.matches('audio,video')) return true;
+        const { width, height } = element.getBoundingClientRect();
+        return width >= 32 && height >= 24;
+      }),
+      ...(args.includeGeometry && { viewport: { width: innerWidth, height: innerHeight } }),
       ...(args.includeImages && { mediaUrls: mediaUrls(document),
         viewport: { width: window.innerWidth, height: window.innerHeight } }),
       controls: entries.map(({ data: { href, opensTab, ...data } }) => ({
+        ...(href && /^https:\/\/(?:school\.mos\.ru\/diary\/homeworks\/homeworks\/\d+_normal|uchebnik\.mos\.ru\/material\/[a-f\d-]{36})(?:[?#]|$)/i.test(href) &&
+          { url: href.split(/[?#]/)[0] }),
         ...data, options: data.options?.map(({ label, selected }) => ({ label, selected })),
       })),
     };
@@ -450,7 +484,7 @@ export async function meshDom(method, args) {
     let applied = 0;
     try {
       if (args.order) {
-        if (!ordering) throw new Error('В текущем вопросе нет списка для сортировки.');
+        if (!ordering && !timeline) throw new Error('В текущем вопросе нет списка для сортировки.');
         const items = args.order.map(index => snapshot.entries[index]?.element);
         const container = items[0]?.parentElement;
         const rowLabel = element => normalize(element?.innerText).replace(/^\d+\.\s*/u, '');
@@ -479,8 +513,9 @@ export async function meshDom(method, args) {
           applied++;
         }
         verifyPlacement = () => rows().length === desired.length && prefix(desired.length);
-      } else if (fill && args.answers.some(answer => answer.pairIndex !== undefined)) {
-        const placeholders = snapshot.entries.filter(entry => entry.data.placeholder).map(entry => entry.element);
+      } else if ((fill || timeline) && args.answers.some(answer => answer.pairIndex !== undefined)) {
+        const isSlot = timeline ? timelineTarget : fillTarget;
+        const placeholders = snapshot.entries.filter(entry => entry.data.placeholder || entry.data.dropTarget).map(entry => entry.element);
         const pairs = args.answers.map(({ index, pairIndex }) => {
           const source = snapshot.entries[index]?.element;
           const target = snapshot.entries[pairIndex]?.element;
@@ -500,16 +535,24 @@ export async function meshDom(method, args) {
         const nested = (left, right) => left.contains(right) || right.contains(left);
         const moves = pairs.map(({ source, target, label }) => {
           let zone = target;
-          while (zone.parentElement && zone.parentElement !== document.body &&
+          while (!timeline && zone.parentElement && zone.parentElement !== document.body &&
             !pairs.some(pair => zone.parentElement.contains(pair.source) || pair.target !== target && zone.parentElement.contains(pair.target)) &&
             !placeholders.some(other => zone.parentElement.contains(other) && !nested(other, target))) {
             zone = zone.parentElement;
           }
-          const getZone = address(zone);
+          const timelineIndex = timeline ? placeholders.indexOf(zone) : -1;
+          const getZone = timeline ? () => Array.from(document.querySelectorAll('.PlayerTimelineDesktop-droppableBox,' +
+            '[data-timeline-slot],[data-timeline-date],[data-date][aria-dropeffect]')).filter(targetVisible)[timelineIndex] : address(zone);
           const targetLabel = node => normalize(node?.innerText || node?.getAttribute('aria-label') || node?.getAttribute('alt'));
           const getBank = address(source.parentElement);
           const getSource = () => {
-            if (source.isConnected && getBank()?.contains(source)) return source;
+            if (source.isConnected && targetLabel(source) === label && getBank()?.contains(source)) return source;
+            if (timeline && target.matches('.PlayerTimelineDesktop-droppableBox')) {
+              const found = Array.from(document.querySelectorAll('.PlayerTimelineDesktop-answerWrapper')).filter(node =>
+                targetVisible(node) && targetLabel(node) === label &&
+                node.closest('.PlayerTimelineDesktop-choiceColumn,.PlayerTimelineDesktop-droppableBox'));
+              return found.length === 1 ? found[0] : undefined;
+            }
             const candidates = Array.from(getBank()?.children ?? []).filter(node =>
               targetVisible(node) && matchingTarget(node) && targetLabel(node) === label);
             return candidates.length === 1 ? candidates[0] : undefined;
@@ -521,27 +564,64 @@ export async function meshDom(method, args) {
           };
           return { getZone, getSource, targetLabel, label, filled };
         });
-        if (moves.some(({ getZone }, i) => moves.slice(0, i).some(other => nested(other.getZone(), getZone())))) {
+        if (!timeline && moves.some(({ getZone }, i) => moves.slice(0, i).some(other => nested(other.getZone(), getZone())))) {
           throw new Error('Выберите отдельный пропуск для каждого элемента.');
         }
-        for (const [position, placement] of moves.entries()) {
-          const { getZone, getSource, targetLabel, label, filled } = placement;
-          if (!currentQuestion()) throw new Error('Вопрос изменился до сохранения.');
-          const zone = getZone();
-          const source = getSource();
-          const candidates = zone ? [zone, ...zone.querySelectorAll('div,span,p,li,td,[role=button]')] : [];
-          const targets = candidates.filter(node => targetVisible(node) && fillTarget(node));
-          const target = targets.findLast(node => !targets.some(other => node !== other && node.contains(other)));
-          if (!source || targetLabel(source) !== label || !target || filled()) {
-            throw new Error('Элемент или пропуск ' + (position + 1) + ' изменился.');
+        let timelineRoot;
+        if (timeline && pairs[0]?.target.matches('.PlayerTimelineDesktop-droppableBox')) {
+          timelineRoot = pairs[0].target.parentElement;
+          while (timelineRoot && !timelineRoot.querySelector('.PlayerTimelineDesktop-choiceColumn')) {
+            timelineRoot = timelineRoot.parentElement;
           }
-          await move(source, target);
-          if (!await waitForChange(filled)) {
-            throw new Error('МЭШ не подтвердила заполнение пропуска ' + (position + 1) + '.');
-          }
-          applied++;
         }
-        await settlePlacement();
+        const originalZoom = timelineRoot?.style.zoom;
+        const scroll = [scrollX, scrollY];
+        const stop = timelineRoot?.getBoundingClientRect();
+        const scrollParents = [];
+        const growth = timelineRoot ? pairs.reduce((sum, pair) => sum + pair.source.getBoundingClientRect().height, 0) : 0;
+        const shouldFit = stop && (stop.bottom + growth > innerHeight || stop.right > innerWidth || stop.top < 0 || stop.left < 0);
+        if (shouldFit) {
+          for (let node = timelineRoot.parentElement; node; node = node.parentElement) {
+            if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+              scrollParents.push([node, node.scrollLeft, node.scrollTop]);
+            }
+          }
+          const factor = Math.min(1, innerHeight * 0.75 / (stop.height + growth), innerWidth * 0.93 / stop.width);
+          if (factor < 1) timelineRoot.style.zoom = String(factor);
+          timelineRoot.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }
+        try {
+          for (const [position, placement] of moves.entries()) {
+            const { getZone, getSource, targetLabel, label, filled } = placement;
+            if (!currentQuestion()) throw new Error('Вопрос изменился до сохранения.');
+            for (let attempt = 0; !filled() && attempt < (timelineRoot ? 3 : 1); attempt++) {
+              const zone = getZone();
+              const source = getSource();
+              const candidates = zone ? [zone, ...zone.querySelectorAll('div,span,p,li,td,[role=button]')] : [];
+              const targets = candidates.filter(node => targetVisible(node) && isSlot(node));
+              const target = timeline ? zone : targets.findLast(node => !targets.some(other => node !== other && node.contains(other)));
+              if (!source || targetLabel(source) !== label || !target || !currentQuestion()) {
+                throw new Error('Элемент или пропуск ' + (position + 1) + ' изменился.');
+              }
+              await move(source, target);
+              await waitForChange(filled, timelineRoot ? 350 : 900);
+              if (timelineRoot) await settlePlacement();
+            }
+            if (!filled() || !currentQuestion()) {
+              throw new Error('МЭШ не подтвердила заполнение пропуска ' + (position + 1) + '.');
+            }
+            applied++;
+          }
+          await settlePlacement();
+        } finally {
+          if (timelineRoot && currentQuestion()) {
+            timelineRoot.style.zoom = originalZoom;
+            if (shouldFit) {
+              for (const [node, x, y] of scrollParents) node.scrollTo(x, y);
+              scrollTo(...scroll);
+            }
+          }
+        }
         verifyPlacement = () => moves.every(placement => placement.filled());
       }
     } catch (error) {
@@ -573,6 +653,12 @@ export async function meshDom(method, args) {
       applied++;
       await settleEvent();
       const element = snapshot.entries[answer.index]?.element;
+      if (openResponse && typeof answer.value === 'string') {
+        const actual = element?.isContentEditable ? element.innerText : element?.value;
+        if (!element?.isConnected || String(actual ?? '').replace(/\r\n?/g, '\n') !== answer.value.replace(/\r\n?/g, '\n')) {
+          return finish(applied - 1, false, false, 'Редактор МЭШ не подтвердил введённый текст.');
+        }
+      }
       if (typeof answer.value === 'boolean' &&
           (!element?.isConnected || describe(element)?.selected !== answer.value)) {
         return finish(applied - 1, false, false, 'МЭШ не подтвердила состояние флажка.');
@@ -644,7 +730,8 @@ export async function meshDom(method, args) {
   globalThis.meshMcpSnapshot = undefined;
 
   if (method === 'markLaunch') {
-    if (current.kind !== 'button' || current.label !== 'Перейти') throw new Error('Выберите кнопку «Перейти».');
+    const launchLabel = args.library ? 'Запустить' : 'Перейти';
+    if (current.kind !== 'button' || current.label !== launchLabel) throw new Error('Выберите кнопку «' + launchLabel + '».');
     element.setAttribute('data-mesh-launch', args.marker);
     return {};
   }
@@ -663,11 +750,15 @@ export async function meshDom(method, args) {
         send('dragover', target);
         send('drop', target);
         send('dragend', element);
-      } else if (ordering || fill || current.width <= 32 && describe(target).width <= 32) {
+      } else if (ordering || timeline || fill || current.width <= 32 && describe(target).width <= 32) {
         const from = center(element);
         const to = center(target);
-        const card = target.matches(relationPoint) && target.closest('[data-relations-item]');
-        if (card) {
+        const relationCard = target.matches(relationPoint) && target.closest('[data-relations-item]');
+        const timelineSlot = timeline && target.matches('.PlayerTimelineDesktop-droppableBox');
+        const card = relationCard || (timelineSlot && target);
+        const over = () => relationCard ? Boolean(relationCard.querySelector(relationOver)) :
+          timelineSlot && target.classList.contains('PlayerTimelineDesktop-isDraggingOver');
+        if (relationCard) {
           const rect = card.getBoundingClientRect();
           to.x = Math.min(rect.right - 10, Math.max(rect.left + 10, to.x));
         }
@@ -680,12 +771,15 @@ export async function meshDom(method, args) {
         };
         send('down', element, from, 1);
         await settleEvent();
-        for (const fraction of [0.15, 0.5, 0.85, 1]) {
+        const dragSteps = timelineSlot ? [0, 1] : [0.15, 0.5, 0.85, 1];
+        for (const fraction of dragSteps) {
           if (snapshot.inputRevision !== inputRevision()) {
             send('cancel', element, from, 0);
             throw new Error(interrupted);
           }
-          const point = { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
+          const point = timelineSlot
+            ? fraction === 0 ? { x: from.x + 12, y: from.y } : center(target)
+            : { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
           const node = document.elementFromPoint(point.x, point.y) || (fraction === 1 ? target : document.body);
           // Other matching controls may receive their pointer events on the handle itself.
           if (!card && fraction === 1) send('move', target, point, 1);
@@ -694,12 +788,13 @@ export async function meshDom(method, args) {
         }
         if (card) {
           const deadline = performance.now() + 450;
-          while (snapshot.inputRevision === inputRevision() && !card.querySelector(relationOver) && performance.now() < deadline) {
+          while (snapshot.inputRevision === inputRevision() && !over() && performance.now() < deadline) {
             await wait(45);
             if (snapshot.inputRevision !== inputRevision()) break;
-            send('move', document.elementFromPoint(to.x, to.y) || card, to, 1);
+            const point = timelineSlot ? center(target) : to;
+            send('move', document.elementFromPoint(point.x, point.y) || card, point, 1);
           }
-          if (!card.querySelector(relationOver)) {
+          if (!over()) {
             send('cancel', card, to, 0);
             return {};
           }
@@ -708,7 +803,7 @@ export async function meshDom(method, args) {
           send('cancel', element, from, 0);
           throw new Error(interrupted);
         }
-        send('up', target, to, 0);
+        send('up', target, timelineSlot ? center(target) : to, 0);
       } else {
         const click = node => {
           if (typeof node.click === 'function') node.click();
@@ -726,13 +821,15 @@ export async function meshDom(method, args) {
         element.selectedIndex = matches[0].index;
       } else {
         if (!current.editable) throw new Error('Выберите редактируемое поле.');
+        if (table) element.focus({ preventScroll: true });
         const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype
           : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : undefined;
         if (prototype) Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, args.value);
-        else element.textContent = args.value;
+        else element.innerText = args.value;
       }
       element.dispatchEvent(new Event('input', { bubbles: true }));
       element.dispatchEvent(new Event('change', { bubbles: true }));
+      if (table && current.editable) element.blur();
       return {};
     }
     if (current.kind === 'checkbox' && typeof args.value === 'boolean') {
@@ -742,6 +839,13 @@ export async function meshDom(method, args) {
     if (args.value !== undefined || current.editable || current.options || current.href ||
         submission.test(current.label)) throw new Error('Выберите видимый вариант или передайте текст для поля.');
     if (!current.selected) element.click();
+    if (dropdownGaps && choices.includes(current.kind) && displayModal?.contains(element)) {
+      await settleEvent();
+      if (displayModal.isConnected && visible(displayModal)) {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        await settleEvent();
+      }
+    }
     return {};
   }
 

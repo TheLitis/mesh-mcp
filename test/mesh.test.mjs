@@ -139,7 +139,7 @@ test('сервер принимает MCP initialize и возвращает с�
   await client.connect(clientTransport(localData));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
-    'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_read',
+    'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_open_library_material', 'mesh_read',
     'mesh_open_element', 'mesh_answer', 'mesh_answer_question', 'mesh_finish', 'mesh_close',
   ]);
   const schedule = await client.callTool({ name: 'mesh_schedule', arguments: {} });
@@ -176,6 +176,14 @@ globalThis.restoreWorkspaceFixture = async () => {
   diaryTabId = undefined;
   await chrome.storage.session.remove(['backgroundDiaryTabId', 'backgroundTests']);
 };
+const executeScriptFixture = chrome.scripting.executeScript.bind(chrome.scripting);
+globalThis.countSnapshotsFixture = () => {
+  globalThis.snapshotCountFixture = 0;
+  chrome.scripting.executeScript = options => {
+    if (options.func === meshDom && options.args?.[0] === 'read') globalThis.snapshotCountFixture++;
+    return executeScriptFixture(options);
+  };
+};
 ` : ''));
   }
   context = await chromium.launchPersistentContext(join(tmp, 'profile'), {
@@ -195,7 +203,8 @@ globalThis.restoreWorkspaceFixture = async () => {
     '/diary/task-form': `<main><button onclick="window.open('', 'fixture'); document.querySelector('form').submit()">Перейти</button>
       <form hidden method="post" target="fixture" action="/api/launcher/v1/launch?fixture=556">
       <input name="fixture" value="556"></form></main>`,
-    '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
+    '/exam/challenge/555': `<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button>
+      <button onclick="setTimeout(() => this.insertAdjacentHTML('afterend', '<p>Попытка №1</p>'), 350)">Открыть историю прохождений</button></main>`,
     '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Продолжить прохождение: попытка № 1</button></main>',
     '/exam/challenge/557': `<main><button>Библиотека</button><p>Нужно немного подождать</p></main>
       <script>setTimeout(() => { document.querySelector('main').innerHTML =
@@ -376,7 +385,17 @@ globalThis.restoreWorkspaceFixture = async () => {
     return workPage;
   };
   const completed = await openPopup('/diary/task-picker', '/exam/challenge/555');
-  assert.ok((await mesh.inspect()).views[0].scoreCandidates.includes('3 из 3 баллов'));
+  const completedView = await mesh.inspect();
+  assert.ok(completedView.views[0].scoreCandidates.includes('3 из 3 баллов'));
+  await worker.evaluate(() => globalThis.countSnapshotsFixture());
+  const historyStarted = performance.now();
+  const history = await act('open', completedView, 'Открыть историю прохождений');
+  assert.match(history.views[0].accessibility, /Попытка №1/);
+  const historySnapshots = await worker.evaluate(() => globalThis.snapshotCountFixture);
+  assert.equal(historySnapshots, 1);
+  if (process.env.MESH_BENCHMARK) {
+    t.diagnostic(JSON.stringify({ historySnapshots, historyMs: Math.round(performance.now() - historyStarted) }));
+  }
   await worker.evaluate(() => globalThis.restoreWorkspaceFixture());
   const previouslyOpened = context.pages().length;
   const unopened = await openPopup('/diary/task-fresh', '/exam/challenge/557', completed);
@@ -391,10 +410,18 @@ globalThis.restoreWorkspaceFixture = async () => {
   assert.equal(unfinished.isClosed(), false);
   assert.equal(personal.isClosed(), false);
   const diaryCreated = context.waitForEvent('page');
+  await worker.evaluate(() => globalThis.countSnapshotsFixture());
+  const diaryStarted = performance.now();
   const homework = mesh.section('Задания');
   const homeworkTab = await diaryCreated;
   await homeworkTab.goto(new URL('/diary/homeworks/homeworks', diaryUrl).href);
   const homeworkView = await homework;
+  const diarySnapshots = await worker.evaluate(() => globalThis.snapshotCountFixture);
+  // The pending attempt is checked once and the new diary is read once after its data arrives.
+  assert.equal(diarySnapshots, 2);
+  if (process.env.MESH_BENCHMARK) {
+    t.diagnostic(JSON.stringify({ diarySnapshots, diaryMs: Math.round(performance.now() - diaryStarted) }));
+  }
   assert.ok(homeworkView.controls.some(control => control.label === 'Прошедшие'));
   assert.match(homeworkView.views[0].accessibility, /Задание по физике/);
   assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);

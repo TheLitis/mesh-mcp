@@ -12,9 +12,24 @@ const formats = [
   ['matching', /^установите соответствие|^один к одному/iu],
   ['grouping', /^распределите по группам|^распределение элементов по группам/iu],
   ['ordering', /^распределите объекты по порядку|^упорядочивание элементов|^расставьте этапы/iu],
-  ['timeline', /^лента времени|^расположите события на ленте времени/iu],
-  ['openResponse', /^открытый ответ|^дайте разв[её]рнутый ответ|^разв[её]рнутый ответ/iu],
+  ['timeline', /^(?:лента времени|расположите события на ленте времени|распределите события по времени|расстановка дат на временной ленте)/iu],
+  ['openResponse', /^(?:открытый ответ|дайте разв[её]рнутый ответ|разв[её]рнутый ответ|введите ответ в текстовое поле|ответ с ручной проверкой)/iu],
 ];
+
+export function describeGrading(texts) {
+  const lines = texts.join('\n').split('\n').map(line => line.trim()).filter(Boolean);
+  if (lines.some(line => /^вы уверены, что хотите\s+(?:выйти|завершить)/iu.test(line))) return undefined;
+  const pending = lines.find(line => /^(?:ожида(?:ет|ют) проверки|на проверке|отправлено на проверку|проверяется учителем)[.!]?$/iu.test(line));
+  const resultPage = lines.some(line => /^(?:тест пройден|тест заверш[её]н|результаты (?:теста|прохождения))[.!]?$/iu.test(line));
+  if (!resultPage && lines.some(line => /^(?:ответить|изменить ответ|завершить досрочно)$/iu.test(line))) return undefined;
+  if (!pending && !resultPage) return undefined;
+  const score = lines.join(' ').match(/(?:^|\s)(\d+(?:[,.]\d+)?)\s*(?:\/|из)\s*(\d+(?:[,.]\d+)?)\s+балл/iu);
+  return {
+    status: pending ? 'pending_manual_review' : score ? 'graded' : 'completed',
+    ...(pending && { label: pending }),
+    ...(score && { earned: Number(score[1].replace(',', '.')), maximum: Number(score[2].replace(',', '.')) }),
+  };
+}
 
 export function describeAssessment(texts, controls, { screenshot = false, media = false } = {}) {
   const lines = texts.join('\n').split('\n').map(line => line.trim()).filter(Boolean);
@@ -32,6 +47,9 @@ export function describeAssessment(texts, controls, { screenshot = false, media 
   if (!inputs.length) gaps.push('noAnswerControls');
   if (format === 'dragGaps' && !inputs.some(control => control.matching && control.placeholder)) {
     gaps.push('missingDropTargets');
+  }
+  if (format === 'timeline' && !inputs.some(control => control.dropTarget || control.matching && !control.placeholder)) {
+    gaps.push('missingTimelineTargets');
   }
   if (inputs.some(control => /^(?:ответ без названия)?$/iu.test(control.label) &&
       ['radio', 'checkbox'].includes(control.kind)) && !screenshot && !media) {
