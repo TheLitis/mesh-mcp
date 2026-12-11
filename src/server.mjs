@@ -57,7 +57,18 @@ register('mesh_answer', 'Выбрать вариант ответа по ID ил
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
   'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id, true));
+register('mesh_close', 'Закрыть отдельное окно или отключить расширение, чтобы освободить профиль для другого сеанса.',
+  {}, async () => {
+    await mesh.close();
+    return { status: 'closed' };
+  });
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
-transport.onclose = () => { void mesh.run(() => mesh.close()).catch(() => {}); };
+const close = () => { void mesh.run(() => mesh.close()).catch(() => {}); };
+process.stdin.once('end', close);
+const protocolClose = transport.onclose;
+transport.onclose = () => {
+  protocolClose?.();
+  close();
+};

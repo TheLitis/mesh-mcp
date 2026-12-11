@@ -73,6 +73,6 @@ test('сервер принимает MCP initialize и возвращает с�
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
     'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_read',
-    'mesh_open_element', 'mesh_answer', 'mesh_finish',
+    'mesh_open_element', 'mesh_answer', 'mesh_finish', 'mesh_close',
   ]);
 });

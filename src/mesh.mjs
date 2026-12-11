@@ -128,6 +128,22 @@ export class Mesh {
 
   async inspect({ start = 0, limit = 100, includeImages = false } = {}) {
     const page = await this.browser();
+    if (isMesh(page.url()) && new URL(page.url()).pathname.startsWith('/diary/')) {
+      await Promise.race([
+        page.getByRole('link', { name: /^(Расписание|Задания)$/ }).first()
+          .waitFor({ timeout: 3500 }).catch(() => {}),
+        page.waitForURL(url => !url.pathname.startsWith('/diary/'), { timeout: 3500 }).catch(() => {}),
+      ]);
+    }
+    if (isMesh(page.url()) && new URL(page.url()).pathname === '/') {
+      await page.getByText('Загрузка конфигурации', { exact: true })
+        .waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+      if (await page.getByText('Войти', { exact: true }).first().isVisible()) {
+        this.#snapshot = undefined;
+        return { status: 'login_required', host: new URL(page.url()).hostname,
+          message: 'МЭШ показывает форму входа. Войдите в открытом Chrome и прочитайте страницу снова.' };
+      }
+    }
     if (!isMesh(page.url())) {
       this.#snapshot = undefined;
       return { status: 'login_required', host: new URL(page.url()).hostname,
@@ -164,6 +180,10 @@ export class Mesh {
           }
         }
       }
+    }
+    if (!entries.length && !views.some(view => view.scoreCandidates.length)) {
+      this.#snapshot = undefined;
+      return { status: 'page_loading_or_empty', views, images };
     }
     const snapshotId = randomUUID();
     this.#snapshot = { snapshotId, page, entries };
