@@ -24,6 +24,7 @@ export async function meshDom(method, args) {
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
   const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
+  const settleEvent = () => scheduler.postTask(() => {}, { priority: 'user-visible' });
 
   function fillTarget(element) {
     if (!fill || !element.matches('div,span,p,li,td,[role=button]') ||
@@ -191,6 +192,66 @@ export async function meshDom(method, args) {
   }
 
   const snapshot = globalThis.meshMcpSnapshot;
+  if (method === 'answerQuestion') {
+    if (!snapshot || snapshot.id !== args.snapshotId || snapshot.url !== location.href) {
+      throw new Error('Снимок устарел. Прочитайте текущий экран.');
+    }
+    const heading = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+\d+\s*$/imu)?.[0].trim();
+    const original = heading();
+    if (!original) throw new Error('Откройте вопрос теста.');
+    const button = label => Array.from(document.querySelectorAll('button,[role=button]'))
+      .find(node => visible(node) && !node.matches(':disabled,[aria-disabled=true]') &&
+        normalize(node.getAttribute('aria-label') || node.innerText) === label);
+    const finish = (applied, saved, advanced = false, reason) => {
+      globalThis.meshMcpSnapshot = undefined;
+      return { applied, saved, advanced, ...(reason && { reason }) };
+    };
+    let applied = 0;
+    for (const answer of args.answers) {
+      if (heading() !== original || location.href !== snapshot.url) {
+        return finish(applied, false, false, 'Вопрос изменился. Проверьте уже выполненные действия.');
+      }
+      globalThis.meshMcpSnapshot = snapshot;
+      try {
+        await meshDom('answer', { ...answer, snapshotId: args.snapshotId });
+      } catch (error) {
+        return finish(applied, false, false, error.message);
+      }
+      applied++;
+      await settleEvent();
+      const element = snapshot.entries[answer.index]?.element;
+      if (typeof answer.value === 'boolean' &&
+          (!element?.isConnected || describe(element)?.selected !== answer.value)) {
+        return finish(applied - 1, false, false, 'МЭШ не подтвердила состояние флажка.');
+      }
+    }
+    if (heading() !== original || location.href !== snapshot.url) {
+      return finish(applied, false, false, 'Вопрос изменился до сохранения.');
+    }
+    const save = button('Ответить');
+    if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
+    const saved = await new Promise(resolve => {
+      const current = () => heading() !== original || Boolean(button('Изменить ответ'));
+      const observer = new MutationObserver(() => { if (current()) complete(true); });
+      const timer = setTimeout(() => complete(current()), 3500);
+      function complete(value) {
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(value);
+      }
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      save.click();
+      if (current()) complete(true);
+    });
+    if (!saved) return finish(applied, false, false, 'МЭШ пока не подтвердила сохранение.');
+    if (heading() !== original) return finish(applied, true, true);
+    const next = args.advance && button('Далее');
+    if (next) {
+      next.click();
+      await settleEvent();
+    }
+    return finish(applied, true, heading() !== original);
+  }
   const entry = snapshot?.entries[args.index];
   if (!entry || snapshot.id !== args.snapshotId || snapshot.url !== location.href ||
       !entry.element.isConnected || !targetVisible(entry.element)) {
@@ -224,7 +285,6 @@ export async function meshDom(method, args) {
         };
         const from = center(element);
         const to = center(target);
-        const wait = () => new Promise(resolve => setTimeout(resolve, 35));
         const send = (phase, node, { x, y }, buttons) => {
           const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons };
           node.dispatchEvent(new PointerEvent('pointer' + phase, {
@@ -233,12 +293,12 @@ export async function meshDom(method, args) {
           node.dispatchEvent(new MouseEvent('mouse' + phase, init));
         };
         send('down', element, from, 1);
-        await wait();
+        await settleEvent();
         for (const fraction of [0.15, 0.5, 0.85, 1]) {
           const point = { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
           const node = fraction === 1 ? target : document.elementFromPoint(point.x, point.y) || document.body;
           send('move', node, point, 1);
-          await wait();
+          await settleEvent();
         }
         send('up', target, to, 0);
       } else {
@@ -292,5 +352,6 @@ export async function meshDom(method, args) {
     return {};
   }
   element.click();
+  await settleEvent();
   return {};
 }

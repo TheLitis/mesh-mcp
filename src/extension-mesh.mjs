@@ -132,6 +132,7 @@ export class ExtensionMesh {
   answer(snapshotId, id, value, targetId) {
     return this.#call('answer', { snapshotId, id, value, targetId });
   }
+  answerQuestion(args) { return this.#call('answerQuestion', args); }
 
   async close() {
     const server = this.#server;

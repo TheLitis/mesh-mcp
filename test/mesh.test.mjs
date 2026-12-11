@@ -24,6 +24,7 @@ const screens = {
     <h1>Тренировочный тест по физике</h1>
     <form action="/result" onsubmit="return document.querySelector('#inductance').checked && document.querySelector('#capacitance').checked && document.querySelector('#unit').value === 'Гц' && document.querySelector('#type').value === 'frequency'">
       <section id="first">
+        <p>ЗАДАНИЕ 1</p><p>Выберите несколько вариантов ответов</p>
         <fieldset><legend>Какие параметры определяют период LC-контура?</legend>
           <label><input id="inductance" type="checkbox">Индуктивность</label>
           <label><input id="capacitance" type="checkbox">Ёмкость</label>
@@ -32,6 +33,7 @@ const screens = {
         <button id="next" type="button" hidden onclick="document.querySelector('#first').hidden = true; document.querySelector('#second').hidden = false">Следующий вопрос</button>
       </section>
       <section id="second" hidden>
+        <p>ЗАДАНИЕ 2</p><p>Напишите ответ в строке</p>
         <h2>В каких единицах измеряется частота?</h2>
         <label>Единица частоты <input id="unit" placeholder="Единица частоты"></label>
         <label for="type">Величина</label>
@@ -138,7 +140,7 @@ test('сервер принимает MCP initialize и возвращает с�
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
     'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_read',
-    'mesh_open_element', 'mesh_answer', 'mesh_finish', 'mesh_close',
+    'mesh_open_element', 'mesh_answer', 'mesh_answer_question', 'mesh_finish', 'mesh_close',
   ]);
   const schedule = await client.callTool({ name: 'mesh_schedule', arguments: {} });
   assert.equal(schedule.isError, true);
@@ -178,9 +180,16 @@ globalThis.reconnectFixture = restoreReconnect;
   const routes = {
     ...screens,
     '/task': '<main><h1>Физика</h1><a href="/quiz">Перейти</a></main>',
+    '/quiz': screens['/quiz'].replace('this.hidden = true;', "this.textContent = 'Изменить ответ';")
+      .replace('Следующий вопрос', 'Далее'),
+    '/diary/task': '<main><button onclick="window.open(\'about:blank\',\'_blank\')">Перейти</button></main>',
+    '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
+    '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Приступить</button></main>',
   };
   await context.route(new URL(diaryUrl).origin + '/**', async route => {
-    const body = routes[new URL(route.request().url()).pathname];
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/quiz') await new Promise(resolve => setTimeout(resolve, 125));
+    const body = routes[path];
     await route.fulfill({ status: body ? 200 : 404, contentType: 'text/html; charset=utf-8', body });
   });
   const diary = context.pages()[0];
@@ -229,10 +238,43 @@ globalThis.reconnectFixture = restoreReconnect;
   }), true);
   view = await opening;
   assert.match(view.views[0].accessibility, /параметры определяют период LC-контура/);
-  view = await act('answer', view, 'Индуктивность', 'checkbox', true);
-  view = await act('answer', view, 'Ёмкость', 'checkbox', true);
-  view = await act('open', view, 'Ответить');
-  view = await act('open', view, 'Следующий вопрос');
+  const baseline = [];
+  const started = performance.now();
+  baseline.push(view = await act('answer', view, 'Индуктивность', 'checkbox', true));
+  baseline.push(view = await act('answer', view, 'Ёмкость', 'checkbox', true));
+  baseline.push(view = await act('open', view, 'Ответить'));
+  baseline.push(view = await act('open', view, 'Далее'));
+  const baselineMs = performance.now() - started;
+  await diary.goto(new URL('/quiz', diaryUrl).href);
+  view = await mesh.inspect();
+  const interrupted = await mesh.answerQuestion({ snapshotId: view.snapshotId, advance: true, answers: [
+    { id: control(view, 'Индуктивность', 'checkbox'), value: true },
+    { id: control(view, 'Ёмкость', 'checkbox'), value: 'не подходит' },
+  ] });
+  assert.equal(interrupted.answerOutcome.applied, 1);
+  assert.equal(interrupted.answerOutcome.saved, false);
+  assert.equal(interrupted.answerOutcome.advanced, false);
+  assert.equal(interrupted.assessment.number, 1);
+  await diary.goto(new URL('/quiz', diaryUrl).href);
+  view = await mesh.inspect();
+  const batchStarted = performance.now();
+  view = await mesh.answerQuestion({ snapshotId: view.snapshotId, advance: true, answers: [
+    { id: control(view, 'Индуктивность', 'checkbox'), value: true },
+    { id: control(view, 'Ёмкость', 'checkbox'), value: true },
+  ] });
+  const batchMs = performance.now() - batchStarted;
+  assert.deepEqual(view.answerOutcome, { applied: 2, saved: true, advanced: true });
+  assert.match(view.views[0].accessibility, /В каких единицах измеряется частота/);
+  const baselineBytes = baseline.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0);
+  const batchBytes = Buffer.byteLength(JSON.stringify(view));
+  assert.ok(batchBytes < baselineBytes);
+  if (process.env.MESH_BENCHMARK) {
+    t.diagnostic(JSON.stringify({ baselineMs, batchMs, baselineBytes, batchBytes }));
+  }
+  if (process.env.MESH_BENCHMARK_FILE) {
+    await writeFile(process.env.MESH_BENCHMARK_FILE,
+      JSON.stringify({ separate: baseline.map(item => JSON.stringify(item)), batch: JSON.stringify(view) }));
+  }
   view = await act('answer', view, 'Единица частоты', 'text', 'Гц');
   view = await act('answer', view, 'Величина', 'select', 'Частота');
   view = await act('finish', view, 'Завершить тест');
@@ -252,4 +294,54 @@ globalThis.reconnectFixture = restoreReconnect;
     }
   });
   assert.ok((await reconnected).views[0].scoreCandidates.includes('3 из 3 баллов'));
+
+  // Give Playwright time to attach its fixture routes before the first navigation in a new tab.
+  await worker.evaluate(() => {
+    const create = chrome.windows.create.bind(chrome.windows);
+    chrome.windows.create = options => create({ ...options, url: 'about:blank' });
+  });
+  const created = context.waitForEvent('page');
+  const openingWorkspace = mesh.section('Расписание');
+  const workPage = await created;
+  await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
+  assert.match((await openingWorkspace).views[0].accessibility, /Пятница, 11 декабря/);
+  const windowsState = () => worker.evaluate(async () => (await chrome.windows.getAll({ populate: true }))
+    .map(window => ({ id: window.id, state: window.state, focused: window.focused,
+      activeId: window.tabs.find(tab => tab.active)?.id })));
+  assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
+  const openPopup = async path => {
+    await mesh.section('Расписание');
+    await workPage.goto(new URL('/diary/task', diaryUrl).href);
+    const task = await mesh.inspect();
+    const beforePopup = await windowsState();
+    await worker.evaluate(() => {
+      globalThis.popupFocusFixture = [];
+      globalThis.recordPopupFocusFixture = id => globalThis.popupFocusFixture.push(id);
+      chrome.windows.onFocusChanged.addListener(globalThis.recordPopupFocusFixture);
+    });
+    const popup = context.waitForEvent('page');
+    const launch = act('open', task, 'Перейти');
+    const page = await popup;
+    await page.goto(new URL(path, diaryUrl).href);
+    const screen = await launch;
+    assert.ok(screen.views[0].url.endsWith(path));
+    const after = await windowsState();
+    const focusEvents = await worker.evaluate(() => {
+      chrome.windows.onFocusChanged.removeListener(globalThis.recordPopupFocusFixture);
+      return globalThis.popupFocusFixture;
+    });
+    assert.equal(after.find(window => window.focused)?.activeId, personalId, JSON.stringify({ beforePopup, after }));
+    const managed = after.find(window => !window.focused);
+    assert.equal(managed?.state, 'minimized');
+    assert.ok(!focusEvents.includes(managed.id), 'Рабочее окно получило фокус при открытии теста');
+    return page;
+  };
+  const completed = await openPopup('/exam/challenge/555');
+  const unfinished = await openPopup('/exam/challenge/556');
+  assert.equal(completed.isClosed(), true);
+  assert.equal(unfinished.isClosed(), false);
+  const duplicate = await openPopup('/exam/challenge/556');
+  assert.equal(duplicate.isClosed(), true);
+  assert.equal(unfinished.isClosed(), false);
+  assert.equal(personal.isClosed(), false);
 });

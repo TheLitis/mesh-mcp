@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.3.4' }, {
+const server = new McpServer({ name: 'mesh', version: '0.4.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
@@ -25,7 +25,7 @@ const pageOptions = {
   query: z.string().max(200).optional().describe('Показать элементы, в чьей подписи есть этот текст'),
   includeText: z.boolean().optional().describe('Укажите false, если повторно нужны только элементы и балл'),
   challengeId: z.string().regex(/^\d{1,15}$/).optional().describe('Выбрать уже открытую вкладку ЦДЗ по номеру теста'),
-  focus: z.boolean().optional().describe('С challengeId переключить Chrome на вкладку этого теста'),
+  brief: z.boolean().optional().describe('В тесте по умолчанию выводится текущий вопрос. Передайте false для всего экрана'),
 };
 
 function register(name, description, inputSchema, action, readOnlyHint = false) {
@@ -54,11 +54,13 @@ register('mesh_schedule', 'Открыть раздел «Расписание» 
 register('mesh_homework', 'Открыть раздел «Задания» и прочитать показанные даты, предметы и задания. ' +
   'Карточки и фильтры можно открыть по ID из снимка.', {}, () => mesh.section('Задания'));
 register('mesh_read', 'Прочитать текущую страницу, карточку ДЗ или вопрос теста, включая видимые варианты ' +
-  'и элементы управления. Для результатов возвращает строки с возможными баллами.',
+  'и элементы управления. Для результатов возвращает строки с возможными баллами. ' +
+  'Если ответ на вопрос известен, сохраните его одним вызовом mesh_answer_question.',
   pageOptions, options => mesh.inspect(options), true);
 register('mesh_open_element', 'Открыть день, неделю, задание, тест или вопрос по ID видимого элемента.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id));
 register('mesh_answer', 'Выбрать вариант ответа по ID или заполнить видимое поле. ' +
+  'Если известен готовый ответ на вопрос, вызовите mesh_answer_question. ' +
   'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку. ' +
   'В задании на соответствие, заполнение пропусков или сортировку используйте id источника ' +
   'и targetId элемента назначения из того же снимка.',
@@ -69,6 +71,21 @@ register('mesh_answer', 'Выбрать вариант ответа по ID ил
       throw new Error('Сопоставление выполняется в режиме расширения. Передайте два ID без value.');
     }
     return mesh.answer(snapshotId, id, value, targetId);
+  });
+register('mesh_answer_question', 'Заполнить и сохранить один вопрос за один вызов. ' +
+  'advance=true переходит к следующему вопросу после подтверждения сохранения. Тест не завершает.',
+  {
+    snapshotId: reference.snapshotId,
+    answers: z.array(z.object({
+      id: reference.id,
+      value: z.union([z.string().max(8000), z.boolean()]).optional(),
+      targetId: reference.id.optional(),
+    })).min(1).max(25),
+    advance: z.boolean().optional(),
+  },
+  args => {
+    if (!(mesh instanceof ExtensionMesh)) throw new Error('Сохранение вопроса одним вызовом доступно через расширение Chrome.');
+    return mesh.answerQuestion(args);
   });
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
   'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
