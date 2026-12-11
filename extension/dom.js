@@ -253,19 +253,26 @@ export async function meshDom(method, args) {
     const listed = (element, label) => element && findUnique(element, answerSelector, node => normalize(node.innerText) === label);
     const button = (root, label) => findUnique(root, 'button', element => !element.disabled &&
       normalize(element.getAttribute('aria-label') || element.innerText) === label);
-    const waitFor = async (condition, keepWaiting = sameQuestion, timeout = 1800) => {
-      const deadline = performance.now() + timeout;
-      while (!userIntervened() && keepWaiting()) {
-        const result = condition();
-        if (result) return result;
-        if (performance.now() >= deadline) break;
-        await wait(45);
+    const waitFor = (condition, keepWaiting = sameQuestion) => new Promise(resolve => {
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(() => complete(), 1800);
+      function complete(result) {
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(result);
       }
-    };
+      function check() {
+        if (userIntervened() || !keepWaiting()) return complete();
+        const result = condition();
+        if (result) complete(result);
+      }
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      check();
+    });
     const ready = () => args.groups.every(([label]) => group(label));
     let reopened = false;
     if (!args.question || questionNumber() !== args.question || userIntervened()) return failOr('Вопрос изменился до сохранения.');
-    if (!await waitFor(ready, sameQuestion, 300) && !document.querySelector(relationAnswer) &&
+    if (!ready() && !document.querySelector(relationAnswer) &&
         document.querySelector(relationPoint) && questionNumber() === args.question && !userIntervened()) {
       // The player chooses its matching layout when the question mounts.
       const previous = String(Number(args.question) - 1);
