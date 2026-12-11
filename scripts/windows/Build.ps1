@@ -32,10 +32,11 @@ New-Item -ItemType Directory -Force -Path $scripts, $extension, $runtime | Out-N
 foreach ($file in @('Install.cmd','Install.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
 }
-foreach ($file in @('package.json','package-lock.json','README.md')) {
+foreach ($file in @('package.json','package-lock.json','README.md','LICENSE','CONTRIBUTING.md','SECURITY.md')) {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $app
 }
 Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse
+Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $app -Recurse
 foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js')) {
     Copy-Item -LiteralPath (Join-Path $repo "extension\$file") -Destination $extension
 }
