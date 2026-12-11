@@ -202,7 +202,7 @@ async function readAfterNavigation(options) {
 }
 
 async function openDiaryTest(tab, item, args) {
-  if (tab.active || tab.id !== diaryTabId) {
+  if (tab.id !== diaryTabId) {
     throw new Error('Откройте карточку через mesh_homework, чтобы тест запустился в фоновой вкладке.');
   }
   const marker = crypto.randomUUID();
@@ -255,7 +255,14 @@ async function act(method, args) {
   if (result.url) {
     const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
     tabId = opened.id;
-    await rememberTest(opened);
+    if (tab.id === diaryTabId && /^https:\/\/school\.mos\.ru\/diary\//i.test(result.url)) {
+      diaryTabId = opened.id;
+      await chrome.storage.session.set({ backgroundDiaryTabId: diaryTabId });
+      const previous = await chrome.tabs.get(tab.id).catch(() => undefined);
+      if (previous && !previous.active) await chrome.tabs.remove(previous.id).catch(() => {});
+    } else {
+      await rememberTest(opened);
+    }
   }
   if (method === 'finish') await delay(100);
   return readAfterNavigation();
@@ -315,7 +322,7 @@ async function answerQuestion(args) {
     return { index: item.index, pairIndex: pair.index };
   });
   snapshot = undefined;
-  const plan = !tab.active && answers.every(answer => answer.pairIndex !== undefined)
+  const plan = answers.every(answer => answer.pairIndex !== undefined)
     ? await runDom(documentId, 'matchingPlan', { snapshotId: args.snapshotId, answers })
     : {};
   let outcome;

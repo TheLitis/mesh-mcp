@@ -75,6 +75,9 @@ test('читает нарисованные варианты и сохраняе
   assert.notEqual(radio, -1);
   await run('answer', { snapshotId: 'visual', index: radio });
   assert.equal(await page.locator('input').isChecked(), true);
+  await run('read', { snapshotId: 'before-user-input' });
+  await page.getByText('ЗАДАНИЕ 1', { exact: true }).click();
+  await assert.rejects(run('answer', { snapshotId: 'before-user-input', index: radio }), /Вы начали работать/);
   await page.goto('https://uchebnik.mos.ru/exam/challenge/2');
   await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
   const matching = await run('read', { snapshotId: 'matching' });
@@ -203,7 +206,7 @@ test('выбирает несколько элементов в группе и 
     await page.goto('https://uchebnik.mos.ru/exam/challenge/7' + scenario);
     await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
     const outcome = await page.evaluate(() => fixtureMeshDom('compactMatching', {
-      question: '7', groups: [['Группа', ['Первый', 'Второй']]],
+      question: '7', inputRevision: 0, groups: [['Группа', ['Первый', 'Второй']]],
     }));
     assert.equal(outcome.saved, !missing);
     assert.equal(outcome.applied, missing ? 0 : 2);

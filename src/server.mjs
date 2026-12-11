@@ -9,10 +9,11 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.5.7' }, {
+const server = new McpServer({ name: 'mesh', version: '0.5.10' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
-    'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
+    'После сдачи подтвердите балл по экрану результатов или карточке Дневника. ' +
+    'Если пользователь вмешался во вкладке МЭШ, дождитесь его команды продолжить.',
 });
 const reference = {
   snapshotId: z.uuid().describe('ID свежего снимка страницы'),

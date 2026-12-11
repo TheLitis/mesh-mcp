@@ -16,6 +16,19 @@ export async function meshDom(method, args) {
   const choices = ['checkbox', 'radio', 'option'];
   const site = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
   if (!site.test(location.href)) throw new Error('Вкладка находится за пределами МЭШ.');
+  if (!globalThis.meshMcpInput) {
+    const input = { revision: 0 };
+    globalThis.meshMcpInput = input;
+    const onUserInput = event => {
+      if (event.isTrusted) input.revision++;
+    };
+    // A scripted click on a native checkbox also emits a trusted input event.
+    for (const event of ['pointerdown', 'keydown', 'wheel']) {
+      document.addEventListener(event, onUserInput, { capture: true, passive: true });
+    }
+  }
+  const inputRevision = () => globalThis.meshMcpInput.revision;
+  const interrupted = 'Вы начали работать во вкладке МЭШ. Обновите снимок перед продолжением.';
   const taskText = document.body?.innerText ?? '';
   const matching = /Установите соответствие|Сопоставьте|Распределите по группам/iu.test(taskText);
   const ordering = /Распределите объекты по порядку|Расставьте этапы|Лента времени|Расположите события на ленте времени/iu.test(taskText);
@@ -143,7 +156,7 @@ export async function meshDom(method, args) {
       const data = describe(element);
       return data && (element.matches(selector) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
-    globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries };
+    globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
     const body = document.body?.innerText ?? '';
     const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
     const score = /(?:балл|результат|оценка|правильн).{0,55}\d|\d.{0,30}(?:балл|правильн)/iu;
@@ -203,6 +216,7 @@ export async function meshDom(method, args) {
   const snapshot = globalThis.meshMcpSnapshot;
   if (method === 'matchingPlan') {
     if (!matching || snapshot?.id !== args.snapshotId || snapshot.url !== location.href) return {};
+    if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
     const groups = new Map();
     for (const { index, pairIndex } of args.answers) {
       const handles = [snapshot.entries[index]?.element, snapshot.entries[pairIndex]?.element];
@@ -217,7 +231,7 @@ export async function meshDom(method, args) {
       if (!groups.has(label)) groups.set(label, new Set());
       groups.get(label).add(value);
     }
-    return { groups: [...groups].map(([label, values]) => [label, [...values]]),
+    return { groups: [...groups].map(([label, values]) => [label, [...values]]), inputRevision: snapshot.inputRevision,
       question: taskText.match(/^ЗАДАНИЕ\s+(\d+)\s*$/imu)?.[1] };
   }
 
@@ -227,6 +241,8 @@ export async function meshDom(method, args) {
     const optionSelector = '.PlayerSelectorWrapper-answer';
     let applied = 0;
     const fail = reason => ({ applied, saved: false, advanced: false, reason });
+    const userIntervened = () => args.inputRevision !== inputRevision();
+    const failOr = reason => fail(userIntervened() ? interrupted : reason);
     const questionNumber = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+(\d+)\s*$/imu)?.[1];
     const sameQuestion = () => !questionNumber() || questionNumber() === args.question;
     const findUnique = (root, selector, matches) => {
@@ -239,7 +255,7 @@ export async function meshDom(method, args) {
       normalize(element.getAttribute('aria-label') || element.innerText) === label);
     const waitFor = async (condition, keepWaiting = sameQuestion, timeout = 1800) => {
       const deadline = performance.now() + timeout;
-      while (keepWaiting()) {
+      while (!userIntervened() && keepWaiting()) {
         const result = condition();
         if (result) return result;
         if (performance.now() >= deadline) break;
@@ -248,9 +264,9 @@ export async function meshDom(method, args) {
     };
     const ready = () => args.groups.every(([label]) => group(label));
     let reopened = false;
-    if (!args.question || questionNumber() !== args.question) return fail('Вопрос изменился до сохранения.');
+    if (!args.question || questionNumber() !== args.question || userIntervened()) return failOr('Вопрос изменился до сохранения.');
     if (!await waitFor(ready, sameQuestion, 300) && !document.querySelector(relationAnswer) &&
-        document.querySelector(relationPoint) && questionNumber() === args.question) {
+        document.querySelector(relationPoint) && questionNumber() === args.question && !userIntervened()) {
       // The player chooses its matching layout when the question mounts.
       const previous = String(Number(args.question) - 1);
       const next = String(Number(args.question) + 1);
@@ -268,10 +284,10 @@ export async function meshDom(method, args) {
     }
     if (!await waitFor(ready)) {
       const groups = document.querySelectorAll(groupSelector).length;
-      return fail(`Не удалось открыть список групп в МЭШ (групп ${groups}, задание ${questionNumber() ?? 'не определено'}, открыто повторно: ${reopened ? 'да' : 'нет'}).`);
+      return failOr(`Не удалось открыть список групп в МЭШ (групп ${groups}, задание ${questionNumber() ?? 'не определено'}, открыто повторно: ${reopened ? 'да' : 'нет'}).`);
     }
     for (const [label, values] of args.groups) {
-      if (!sameQuestion()) return fail('Вопрос изменился до сохранения.');
+      if (!sameQuestion() || userIntervened()) return failOr('Вопрос изменился до сохранения.');
       const section = group(label);
       if (!section) return fail('Группа изменилась до сохранения.');
       const missing = values.filter(value => !listed(section, value));
@@ -282,30 +298,30 @@ export async function meshDom(method, args) {
         const optionFor = value => findUnique(document, optionSelector, item => normalize(item.innerText) === value);
         const isSelected = value => optionFor(value)?.classList.contains('PlayerSelectorWrapper-selected');
         if (!await waitFor(() => missing.every(optionFor))) {
-          button(document, 'Отменить')?.click();
-          return fail('МЭШ не показала все нужные варианты.');
+          if (!userIntervened()) button(document, 'Отменить')?.click();
+          return failOr('МЭШ не показала все нужные варианты.');
         }
         for (const value of missing) {
           if (!isSelected(value)) optionFor(value)?.click();
           if (!await waitFor(() => isSelected(value))) {
-            button(document, 'Отменить')?.click();
-            return fail('МЭШ не подтвердила выбор элемента.');
+            if (!userIntervened()) button(document, 'Отменить')?.click();
+            return failOr('МЭШ не подтвердила выбор элемента.');
           }
         }
         const confirm = await waitFor(() => missing.every(isSelected) && button(document, 'Подтвердить'));
         if (!confirm) {
-          button(document, 'Отменить')?.click();
-          return fail('МЭШ не подтвердила выбор элементов.');
+          if (!userIntervened()) button(document, 'Отменить')?.click();
+          return failOr('МЭШ не подтвердила выбор элементов.');
         }
         confirm.click();
         if (!await waitFor(() => values.every(value => listed(group(label), value)))) {
-          return fail('МЭШ не отобразила все выбранные связи в группе.');
+          return failOr('МЭШ не отобразила все выбранные связи в группе.');
         }
       }
       applied += values.length;
     }
-    if (questionNumber() !== args.question || !args.groups.every(([label, values]) => values.every(value => listed(group(label), value)))) {
-      return fail('Одна из связей исчезла до сохранения.');
+    if (userIntervened() || questionNumber() !== args.question || !args.groups.every(([label, values]) => values.every(value => listed(group(label), value)))) {
+      return failOr('Одна из связей исчезла до сохранения.');
     }
     const snapshotId = crypto.randomUUID();
     await meshDom('read', { snapshotId });
@@ -317,6 +333,7 @@ export async function meshDom(method, args) {
     if (!snapshot || snapshot.id !== args.snapshotId || snapshot.url !== location.href) {
       throw new Error('Снимок устарел. Прочитайте текущий экран.');
     }
+    if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
     const heading = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+\d+\s*$/imu)?.[0].trim();
     const original = heading();
     if (!original) throw new Error('Откройте вопрос теста.');
@@ -374,7 +391,7 @@ export async function meshDom(method, args) {
     }
     async function waitForConnection(answer) {
       const deadline = performance.now() + 450;
-      while (heading() === original && location.href === snapshot.url) {
+      while (snapshot.inputRevision === inputRevision() && heading() === original && location.href === snapshot.url) {
         if (connectionExists(answer)) return true;
         if (performance.now() >= deadline) break;
         await wait(45);
@@ -388,6 +405,7 @@ export async function meshDom(method, args) {
     const verified = [];
     let applied = 0;
     for (const answer of args.answers) {
+      if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
       if (heading() !== original || location.href !== snapshot.url) {
         return finish(applied, false, false, 'Вопрос изменился. Проверьте уже выполненные действия.');
       }
@@ -395,11 +413,13 @@ export async function meshDom(method, args) {
         if (hasConnectors(answer)) {
           let confirmed = connectionExists(answer);
           for (let attempt = 0; !confirmed && attempt < 2; attempt++) {
+            if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
             if (heading() !== original || location.href !== snapshot.url) break;
             await apply(answer);
             confirmed = await waitForConnection(answer);
           }
-          if (!confirmed) return finish(applied, false, false, 'МЭШ не отобразила связь. Ответ не сохранён.');
+          if (!confirmed) return finish(applied, false, false, snapshot.inputRevision !== inputRevision()
+            ? interrupted : 'МЭШ не отобразила связь. Ответ не сохранён.');
           verified.push(answer);
         } else {
           await apply(answer);
@@ -415,6 +435,7 @@ export async function meshDom(method, args) {
         return finish(applied - 1, false, false, 'МЭШ не подтвердила состояние флажка.');
       }
     }
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
     if (heading() !== original || location.href !== snapshot.url) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
     }
@@ -442,6 +463,7 @@ export async function meshDom(method, args) {
     });
     if (!saved) return finish(applied, false, false, 'МЭШ пока не подтвердила сохранение.');
     if (heading() !== original) return finish(applied, true, true);
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, true, false, interrupted);
     const next = args.advance && button('Далее');
     if (next) {
       next.click();
@@ -454,6 +476,7 @@ export async function meshDom(method, args) {
       !entry.element.isConnected || !targetVisible(entry.element)) {
     throw new Error('Снимок устарел. Прочитайте текущий экран.');
   }
+  if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
   const { element, data } = entry;
   const current = describe(element);
   if (!current || current.disabled || current.kind !== data.kind || current.label !== data.label ||
@@ -499,6 +522,10 @@ export async function meshDom(method, args) {
         send('down', element, from, 1);
         await settleEvent();
         for (const fraction of [0.15, 0.5, 0.85, 1]) {
+          if (snapshot.inputRevision !== inputRevision()) {
+            send('cancel', element, from, 0);
+            throw new Error(interrupted);
+          }
           const point = { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
           const node = document.elementFromPoint(point.x, point.y) || (fraction === 1 ? target : document.body);
           // Other matching controls may receive their pointer events on the handle itself.
@@ -508,14 +535,19 @@ export async function meshDom(method, args) {
         }
         if (card) {
           const deadline = performance.now() + 450;
-          while (!card.querySelector(relationOver) && performance.now() < deadline) {
+          while (snapshot.inputRevision === inputRevision() && !card.querySelector(relationOver) && performance.now() < deadline) {
             await wait(45);
+            if (snapshot.inputRevision !== inputRevision()) break;
             send('move', document.elementFromPoint(to.x, to.y) || card, to, 1);
           }
           if (!card.querySelector(relationOver)) {
             send('cancel', card, to, 0);
             return {};
           }
+        }
+        if (snapshot.inputRevision !== inputRevision()) {
+          send('cancel', element, from, 0);
+          throw new Error(interrupted);
         }
         send('up', target, to, 0);
       } else {
