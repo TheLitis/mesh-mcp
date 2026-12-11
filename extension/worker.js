@@ -188,6 +188,8 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
         .split('\n').filter(line => line.trim() && line !== 'Ваш ответ отправлен').join('\n');
     }
   }
+  const examLoading = examUrl.test(tab.url) &&
+    assessmentTexts.some(body => /^Нужно немного подождать\s*$/imu.test(body ?? ''));
   if (examUrl.test(tab.url)) {
     const canResume = controls.some(control => !control.disabled && /^Продолжить прохождение/iu.test(control.label));
     const isLanding = controls.some(control => !control.disabled && /^(?:Приступить|Перепройти)/iu.test(control.label));
@@ -204,7 +206,7 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }
   return {
-    status: controls.length || views.some(view => view.scoreCandidates.length) ? 'ok' : 'page_loading_or_empty',
+    status: !examLoading && (controls.length || views.some(view => view.scoreCandidates.length)) ? 'ok' : 'page_loading_or_empty',
     snapshotId, views, images, totalControls: controls.length,
     ...(assessment && { assessment }),
     ...(search && { matchingControls: matchingControls.length }),
@@ -217,8 +219,15 @@ async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
   await restoreWorkspace();
   const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  const finished = diary && examUrl.test(diary.url ?? '') && (await trackedTests())[diary.id] === true;
-  if (diary && (diaryUrl.test(diary.url ?? '') || finished)) {
+  const onExam = diary && examUrl.test(diary.url ?? '');
+  let reusable = onExam && (await trackedTests())[diary.id] === true;
+  if (onExam && !reusable) {
+    tabId = diary.id;
+    const exam = await read();
+    if (exam.status === 'page_loading_or_empty') throw new Error('Плеер ещё загружается. Повторите вызов Дневника после загрузки.');
+    reusable = (await trackedTests())[diary.id] === true;
+  }
+  if (diary && (diaryUrl.test(diary.url ?? '') || reusable)) {
     tabId = diary.id;
     const url = new URL(diary.url);
     const sectionUrl = url.origin + url.pathname;
@@ -227,7 +236,7 @@ async function section(name, options) {
       : sectionUrl === routes[name];
     if (!current) {
       await chrome.tabs.update(tabId, { url: routes[name] });
-      if (finished) {
+      if (reusable) {
         const owned = await trackedTests();
         delete owned[tabId];
         await chrome.storage.session.set({ backgroundTests: owned });
@@ -240,9 +249,9 @@ async function section(name, options) {
   return readAfterNavigation(options);
 }
 
-async function readAfterNavigation(options) {
+async function readAfterNavigation(options, retries = 4) {
   let view = await read(options);
-  for (let i = 0; view.status === 'page_loading_or_empty' && i < 4; i++) {
+  for (let i = 0; view.status === 'page_loading_or_empty' && i < retries; i++) {
     await delay(250);
     view = await read(options);
   }
@@ -274,7 +283,7 @@ async function openDiaryTest(tab, item, args) {
   await rememberTest(tab);
   let view;
   try {
-    view = await readAfterNavigation();
+    view = await readAfterNavigation(undefined, 18);
     for (let i = 0; i < 12 && !view.views.some(v => examUrl.test(v.url)); i++) {
       await delay(200);
       view = await readAfterNavigation();

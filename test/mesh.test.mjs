@@ -197,7 +197,9 @@ globalThis.restoreWorkspaceFixture = async () => {
       <input name="fixture" value="556"></form></main>`,
     '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
     '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Продолжить прохождение: попытка № 1</button></main>',
-    '/exam/challenge/557': '<main><p>Цифровое домашнее задание</p><button>Приступить к прохождению</button></main>',
+    '/exam/challenge/557': `<main><button>Библиотека</button><p>Нужно немного подождать</p></main>
+      <script>setTimeout(() => { document.querySelector('main').innerHTML =
+        '<p>Цифровое домашнее задание</p><button>Приступить к прохождению</button>'; }, 600)</script>`,
     '/diary/homeworks/homeworks': `<main><button>Дневник</button><section></section></main>
       <script>document.querySelector('section').innerHTML = '<button>Прошедшие</button>';
         setTimeout(() => { document.querySelector('section').insertAdjacentHTML('beforeend',
@@ -359,6 +361,7 @@ globalThis.restoreWorkspaceFixture = async () => {
     });
     const screen = await act('open', task, 'Перейти');
     assert.ok(screen.views[0].url.endsWith(path));
+    if (path === '/exam/challenge/557') assert.ok(control(screen, 'Приступить к прохождению'));
     const after = await windowsState();
     const focusEvents = await worker.evaluate(() => {
       chrome.windows.onFocusChanged.removeListener(globalThis.recordPopupFocusFixture);
