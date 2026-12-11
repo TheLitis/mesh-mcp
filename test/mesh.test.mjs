@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
 import { diaryUrl } from '../src/browser.mjs';
-import { Mesh } from '../src/mesh.mjs';
+
+const serverPath = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
 
 const screens = {
   '/': '<a href="/schedule">Расписание</a> <a href="/homework">Задания</a>',
-  '/schedule': '<a href="/homework">Задания</a><main><h1>Пятница, 11 декабря</h1><p>09:00 Физика</p></main>',
-  '/homework': '<main><h1>Физика</h1><p>Электромагнитные колебания</p><a href="/task">Открыть ЦДЗ</a></main>',
+  '/schedule': '<a href="/homework">Задания</a><main><h1>Четверг, 10 декабря</h1><p>09:00 История</p>' +
+    '<h1>Пятница, 11 декабря</h1><p>09:00 Физика</p></main>',
+  '/homework': '<main><h1>История</h1><p>Прочитать параграф</p>' +
+    '<h1>Физика</h1><p>Электромагнитные колебания</p><a href="/task">Открыть ЦДЗ</a></main>',
   '/task': '<main><h1>Физика</h1><a href="/quiz" target="_blank">Перейти</a></main>',
   '/quiz': `<main>
     <h1>Тренировочный тест по физике</h1>
@@ -33,46 +39,79 @@ function control(view, label, kind) {
   return found.id;
 }
 
-test('расписание, карточка, новая вкладка теста, ответы, подтверждение и балл', async t => {
-  const browser = await chromium.launch({ channel: 'chrome' });
-  t.after(() => browser.close());
-  const context = await browser.newContext();
+function clientTransport(localData) {
+  return new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath],
+    env: { ...process.env, LOCALAPPDATA: localData },
+  });
+}
+
+test('полный цикл по MCP в открытом Chrome и сохранение исходной вкладки', async t => {
+  const localData = await mkdtemp(join(tmpdir(), 'mesh-mcp-browser-'));
+  const client = new Client({ name: 'mesh-cycle-test', version: '1.0.0' });
+  let context;
+  t.after(async () => {
+    await client.close();
+    await context?.close();
+    await rm(localData, { recursive: true, force: true });
+  });
+  context = await chromium.launchPersistentContext(join(localData, 'Google', 'Chrome', 'User Data'), {
+    channel: 'chrome', args: ['--remote-debugging-port=0'],
+  });
   await context.route(new URL(diaryUrl).origin + '/**', async route => {
     const body = screens[new URL(route.request().url()).pathname];
     await route.fulfill({ status: body ? 200 : 404, contentType: 'text/html; charset=utf-8', body });
   });
-  const mesh = new Mesh(() => Promise.resolve(context));
-  const schedule = await mesh.section('Расписание');
+  const diary = context.pages()[0];
+  await diary.goto(diaryUrl);
+  await client.connect(clientTransport(localData));
+  async function call(tool, args = {}) {
+    const result = await client.callTool({ name: 'mesh_' + tool, arguments: args });
+    if (result.isError) throw new Error(result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
+  function act(tool, view, label, kind, value) {
+    return call(tool, { snapshotId: view.snapshotId, id: control(view, label, kind), value });
+  }
+  const schedule = await call('schedule');
+  assert.match(schedule.views[0].accessibility, /Четверг, 10 декабря.*\n.*09:00 История/);
   assert.match(schedule.views[0].accessibility, /Пятница, 11 декабря.*\n.*09:00 Физика/);
-  let view = await mesh.section('Задания');
+  let view = await call('homework');
+  assert.match(view.views[0].accessibility, /История.*\n.*Прочитать параграф/);
   assert.match(view.views[0].accessibility, /Электромагнитные колебания/);
-  view = await mesh.activate(view.snapshotId, control(view, 'Открыть ЦДЗ'));
-  view = await mesh.activate(view.snapshotId, control(view, 'Перейти'));
+  view = await act('open_element', view, 'Открыть ЦДЗ');
+  view = await act('open_element', view, 'Перейти');
   assert.match(view.views[0].accessibility, /параметры определяют период LC-контура/);
   const stale = view;
-  view = await mesh.answer(view.snapshotId, control(view, 'Индуктивность', 'checkbox'), true);
-  await assert.rejects(mesh.answer(stale.snapshotId, control(stale, 'Ёмкость', 'checkbox'), true), /устарел/);
-  view = await mesh.answer(view.snapshotId, control(view, 'Ёмкость', 'checkbox'), true);
-  view = await mesh.answer(view.snapshotId, control(view, 'Единица частоты', 'text'), 'Гц');
-  const submitId = control(view, 'Завершить тест');
-  await assert.rejects(mesh.activate(view.snapshotId, submitId), /отдельные инструменты/);
-  view = await mesh.activate(view.snapshotId, submitId, true);
+  view = await act('answer', view, 'Индуктивность', 'checkbox', true);
+  await assert.rejects(act('answer', stale, 'Ёмкость', 'checkbox', true), /устарел/);
+  view = await act('answer', view, 'Ёмкость', 'checkbox', true);
+  view = await act('answer', view, 'Единица частоты', 'text', 'Гц');
+  await assert.rejects(act('open_element', view, 'Завершить тест'), /отдельные инструменты/);
+  view = await act('finish', view, 'Завершить тест');
   assert.deepEqual(view.views[0].scoreCandidates, []);
-  view = await mesh.activate(view.snapshotId, control(view, 'Подтвердить'), true);
+  view = await act('finish', view, 'Подтвердить');
   assert.deepEqual(view.views[0].scoreCandidates, ['3 из 3 баллов']);
+  assert.equal((await call('close')).status, 'closed');
+  assert.equal(diary.isClosed(), false);
+  assert.match(diary.url(), /\/task$/);
 });
 
 test('сервер принимает MCP initialize и возвращает список инструментов по stdio', async t => {
+  const localData = await mkdtemp(join(tmpdir(), 'mesh-mcp-test-'));
   const client = new Client({ name: 'mesh-smoke-test', version: '1.0.0' });
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [fileURLToPath(new URL('../src/server.mjs', import.meta.url))],
+  t.after(async () => {
+    await client.close();
+    await rm(localData, { recursive: true, force: true });
   });
-  t.after(() => client.close());
-  await client.connect(transport);
+  await client.connect(clientTransport(localData));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
     'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_read',
     'mesh_open_element', 'mesh_answer', 'mesh_finish', 'mesh_close',
   ]);
+  const schedule = await client.callTool({ name: 'mesh_schedule', arguments: {} });
+  assert.equal(schedule.isError, true);
+  assert.match(schedule.content[0].text, /chrome:\/\/inspect\/#remote-debugging/);
 });

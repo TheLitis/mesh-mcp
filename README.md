@@ -1,6 +1,6 @@
 # МЭШ MCP
 
-Локальный MCP-сервер для Codex и Claude Code на Windows. Управляет отдельным окном Google Chrome через Playwright. Расширение Chrome, отдельный сервер в интернете и ключ API модели не требуются.
+Локальный MCP-сервер для Codex и Claude Code на Windows. Работает с уже открытым Дневником МЭШ в Google Chrome через Playwright. Для подключения достаточно встроенной удалённой отладки Chrome 144 или новее.
 
 ## Установка
 
@@ -11,14 +11,20 @@ npm ci
 $meshNode = (Get-Command node).Source
 $meshServer = (Resolve-Path 'src/server.mjs').Path
 codex mcp add mesh -- $meshNode $meshServer
-claude mcp add --scope local --transport stdio mesh -- $meshNode $meshServer
+claude mcp add --scope user --transport stdio mesh -- $meshNode $meshServer
 ```
 
-Для первоначального входа запустите `node src/browser.mjs --sign-in`, войдите в МЭШ в открывшемся Chrome и закройте это окно. Профиль хранится в `%LOCALAPPDATA%\MeshMcp\Chrome`. Используйте его из одного MCP-сеанса за раз. Если Chrome ещё открыт в другом сеансе с этим профилем, закройте тот сеанс перед следующим запуском.
+1. Откройте Дневник МЭШ в нужном профиле Chrome и проверьте, что видите расписание.
+2. В соседней вкладке откройте `chrome://inspect/#remote-debugging` и включите удалённую отладку.
+3. Вызовите `mesh_schedule` из Codex или Claude Code. Нажмите **Allow** в диалоге Chrome. При каждом новом подключении Chrome запрашивает разрешение.
+4. Для переключения между клиентами вызовите `mesh_close` в первом клиенте. Браузер и исходные вкладки остаются открыты.
 
-### Подключение открытой вкладки
+Сервер берёт адрес подключения из файла `DevToolsActivePort`, который создаёт Chrome, и соединяется только с `127.0.0.1`. Для работы с заданиями он читает DOM страниц МЭШ. Данные профиля Chrome и учётные данные не копируются. См. [инструкцию Chrome по подключению к активному сеансу](https://developer.chrome.com/docs/devtools/agents/get-started/configuration/#automatic-connection-chrome-144).
 
-Если МЭШ уже открыт в основном Chrome, установите [официальное расширение Playwright](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) в этот профиль и добавьте аргумент `--chrome-extension` после пути к `src/server.mjs` в настройке MCP. По запросу расширения выберите вкладку МЭШ. Для профиля Chrome с именем каталога, отличным от `Default`, передайте серверу переменную `MESH_CHROME_PROFILE`, например `Profile 2`.
+### Другие режимы подключения
+
+- Для [расширения Playwright](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) добавьте аргумент `--chrome-extension` после пути к серверу. По запросу расширения выберите вкладку МЭШ. Для каталога профиля, отличного от `Default`, задайте `MESH_CHROME_PROFILE`, например `Profile 2`.
+- Для отдельного профиля добавьте `--separate-profile`. При первом использовании запустите `node src/browser.mjs --sign-in`, войдите в МЭШ в открывшемся окне и закройте его. Этот профиль хранится в `%LOCALAPPDATA%\MeshMcp\Chrome` и используется одним MCP-сеансом за раз.
 
 ## Сценарий
 

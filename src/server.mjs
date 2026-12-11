@@ -1,10 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { connectExistingChrome } from './browser.mjs';
+import { connectChromeExtension, connectExistingChrome, launchBrowser } from './browser.mjs';
 import { Mesh } from './mesh.mjs';
 
-const mesh = new Mesh(process.argv.includes('--chrome-extension') ? connectExistingChrome : undefined);
+const launch = process.argv.includes('--separate-profile') ? launchBrowser :
+  process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
+const mesh = new Mesh(launch);
 const server = new McpServer({ name: 'mesh', version: '0.1.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
@@ -57,7 +59,7 @@ register('mesh_answer', 'Выбрать вариант ответа по ID ил
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
   'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id, true));
-register('mesh_close', 'Закрыть отдельное окно или отключить расширение, чтобы освободить профиль для другого сеанса.',
+register('mesh_close', 'Отключиться от Chrome или закрыть отдельное окно MCP.',
   {}, async () => {
     await mesh.close();
     return { status: 'closed' };
