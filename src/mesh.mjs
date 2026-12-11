@@ -142,7 +142,7 @@ export class Mesh {
     return { ...view, section: name, sectionControls: candidates };
   }
 
-  async inspect({ start = 0, limit = 100, includeImages = false } = {}) {
+  async inspect({ start = 0, limit = 100, includeImages = false, query = '', includeText = true } = {}) {
     const page = await this.browser();
     if (isMesh(page.url()) && new URL(page.url()).pathname.startsWith('/diary/')) {
       await Promise.race([
@@ -178,7 +178,7 @@ export class Mesh {
       const text = await root.innerText();
       views.push({
         url: publicPageUrl(frame.url()),
-        accessibility: aria.slice(0, 38000),
+        ...(includeText && { accessibility: aria.slice(0, 38000) }),
         truncated: aria.length > 38000,
         scoreCandidates: text.split('\n').map(line => line.trim()).filter(line => scoreLine.test(line)).slice(0, 30),
       });
@@ -203,11 +203,15 @@ export class Mesh {
     }
     const snapshotId = randomUUID();
     this.#snapshot = { snapshotId, page, entries };
+    const search = query.trim().toLocaleLowerCase('ru');
+    const indexed = entries.map((entry, index) => ({ entry, id: index + 1 }));
+    const matches = search ? indexed.filter(({ entry }) => entry.label.toLocaleLowerCase('ru').includes(search)) : indexed;
     return {
       status: 'ok', snapshotId, views,
       totalControls: entries.length,
-      controls: entries.slice(start, start + limit).map((entry, offset) => ({
-        id: start + offset + 1, label: entry.label, kind: entry.kind,
+      ...(search && { matchingControls: matches.length }),
+      controls: matches.slice(start, start + limit).map(({ entry, id }) => ({
+        id, label: entry.label, kind: entry.kind,
         ...(entry.selected && { selected: true }),
         ...(entry.editable && { editable: true }),
         ...(entry.options && { options: entry.options.map(({ label, selected }) => ({ label, selected })) }),

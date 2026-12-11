@@ -1,13 +1,16 @@
 import { meshDom } from './dom.js';
 
 const endpoint = 'ws://127.0.0.1:48237/mesh';
+const reconnectAlarm = 'mesh-mcp-reconnect';
 const meshUrl = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
 const routes = {
   Расписание: 'https://school.mos.ru/diary/schedules',
   Задания: 'https://school.mos.ru/diary/homeworks/homeworks',
 };
 let socket;
+let connecting = false;
 let tabId;
+let diaryTabId;
 let snapshot;
 let busy = false;
 
@@ -35,7 +38,8 @@ async function runDom(documentId, method, args) {
   return response.result;
 }
 
-async function read({ start = 0, limit = 100, includeImages = false } = {}) {
+async function read({ start = 0, limit = 100, includeImages = false, query = '', includeText = true } = {}) {
+  if (tabId === undefined) return section('Расписание', { start, limit, includeImages, query, includeText });
   const tab = await settled(tabId);
   const frames = (await chrome.webNavigation.getAllFrames({ tabId }))
     .filter(frame => meshUrl.test(frame.url)).sort((a, b) => a.frameId - b.frameId);
@@ -52,6 +56,7 @@ async function read({ start = 0, limit = 100, includeImages = false } = {}) {
       continue;
     }
     const { controls: entries, images: frameImages, ...view } = response;
+    if (!includeText) delete view.accessibility;
     views.push(view);
     images.push(...frameImages.slice(0, 5 - images.length));
     for (const [index, control] of entries.entries()) {
@@ -69,36 +74,44 @@ async function read({ start = 0, limit = 100, includeImages = false } = {}) {
     } catch { /* The user can grant activeTab by clicking the extension on this tab. */ }
   }
   snapshot = { tabId, url: tab.url, snapshotId, controls };
+  const search = query.trim().toLocaleLowerCase('ru');
+  const matchingControls = search
+    ? controls.filter(control => control.label.toLocaleLowerCase('ru').includes(search))
+    : controls;
   return {
     status: controls.length || views.some(view => view.scoreCandidates.length) ? 'ok' : 'page_loading_or_empty',
     snapshotId, views, images, totalControls: controls.length,
-    controls: controls.slice(start, start + limit).map(({ index, documentId, ...control }) => control),
+    ...(search && { matchingControls: matchingControls.length }),
+    controls: matchingControls.slice(start, start + limit).map(({ index, documentId, ...control }) =>
+      Object.fromEntries(Object.entries(control).filter(([, value]) => value !== false))),
   };
 }
 
-async function section(name) {
+async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
-  const tabs = await chrome.tabs.query({ url: 'https://school.mos.ru/diary/*' });
-  const diary = tabs.find(tab => tab.id === tabId) ?? tabs[0];
-  if (diary) {
+  if (diaryTabId === undefined) ({ diaryTabId } = await chrome.storage.session.get('diaryTabId'));
+  const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
+  if (diary && /^https:\/\/school\.mos\.ru\/diary\//i.test(diary.url ?? '')) {
     tabId = diary.id;
     const url = new URL(diary.url);
     const sectionUrl = url.origin + url.pathname;
     const current = name === 'Расписание'
       ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
       : sectionUrl === routes[name];
-    if (!current) await chrome.tabs.update(tabId, { url: routes[name], active: true });
+    if (!current) await chrome.tabs.update(tabId, { url: routes[name] });
   } else {
-    tabId = (await chrome.tabs.create({ url: routes[name] })).id;
+    tabId = (await chrome.tabs.create({ url: routes[name], active: false })).id;
+    diaryTabId = tabId;
+    await chrome.storage.session.set({ diaryTabId });
   }
-  return readAfterNavigation();
+  return readAfterNavigation(options);
 }
 
-async function readAfterNavigation() {
-  let view = await read();
+async function readAfterNavigation(options) {
+  let view = await read(options);
   for (let i = 0; view.status === 'page_loading_or_empty' && i < 4; i++) {
     await delay(250);
-    view = await read();
+    view = await read(options);
   }
   return view;
 }
@@ -123,7 +136,11 @@ async function act(method, args) {
   chrome.webNavigation.onCreatedNavigationTarget.addListener(onCreated);
   try {
     const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
-    if (result.url) newTab = (await chrome.tabs.create({ url: result.url, openerTabId: source })).id;
+    if (result.url) {
+      newTab = (await chrome.tabs.create({
+        url: result.url, windowId: tab.windowId, openerTabId: source, active: false,
+      })).id;
+    }
     const attempts = item.label === 'Перейти' ? 18 : 1;
     for (let i = 0; !newTab && i < attempts; i++) await delay(150);
     if (newTab) {
@@ -147,18 +164,16 @@ async function dispatch({ method, args }) {
   throw new Error('Неизвестная операция MCP.');
 }
 
-async function connect(tab) {
-  if (!meshUrl.test(tab.url ?? '')) {
-    await chrome.action.setBadgeText({ text: 'МЭШ' });
-    await chrome.action.setTitle({ title: 'Откройте вкладку МЭШ и нажмите ещё раз' });
-    return;
+async function connect() {
+  if (socket || connecting) return;
+  connecting = true;
+  let token;
+  try {
+    const response = await fetch(chrome.runtime.getURL('connection.json'));
+    ({ token } = await response.json());
+  } finally {
+    connecting = false;
   }
-  if (busy) return;
-  tabId = tab.id;
-  snapshot = undefined;
-  if (socket) return;
-  const response = await fetch(chrome.runtime.getURL('connection.json'));
-  const { token } = await response.json();
   const current = new WebSocket(endpoint);
   socket = current;
   let keepalive;
@@ -167,8 +182,8 @@ async function connect(tab) {
     socket = undefined;
     snapshot = undefined;
     clearInterval(keepalive);
-    void chrome.action.setBadgeText({ text: 'OFF' });
-    void chrome.action.setTitle({ title: 'Вызовите MCP и нажмите ещё раз для подключения' });
+    void chrome.action.setBadgeText({ text: '' });
+    void chrome.action.setTitle({ title: 'МЭШ MCP ожидает запрос локального клиента' });
   });
   current.addEventListener('message', async event => {
     const frame = JSON.parse(event.data);
@@ -192,8 +207,29 @@ async function connect(tab) {
   });
 }
 
+async function enableReconnect() {
+  if (!await chrome.alarms.get(reconnectAlarm)) {
+    await chrome.alarms.create(reconnectAlarm, { periodInMinutes: 0.5 });
+  }
+  await connect();
+}
+
+async function restoreReconnect() {
+  const { enabled } = await chrome.storage.local.get('enabled');
+  if (enabled) await enableReconnect();
+}
+
+chrome.runtime.onStartup.addListener(() => { void restoreReconnect().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { void restoreReconnect().catch(() => {}); });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === reconnectAlarm) void restoreReconnect().catch(() => {});
+});
 chrome.action.onClicked.addListener(tab => {
-  void connect(tab).catch(() => {
+  if (!busy && meshUrl.test(tab.url ?? '')) {
+    tabId = tab.id;
+    snapshot = undefined;
+  }
+  void chrome.storage.local.set({ enabled: true }).then(enableReconnect).catch(() => {
     void chrome.action.setBadgeText({ text: 'OFF' });
     void chrome.action.setTitle({ title: 'Проверьте установку МЭШ MCP и повторите подключение' });
   });

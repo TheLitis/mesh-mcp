@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.2.0' }, {
+const server = new McpServer({ name: 'mesh', version: '0.3.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
@@ -22,6 +22,8 @@ const pageOptions = {
   start: z.number().int().nonnegative().optional().describe('Смещение списка элементов, начиная с нуля'),
   limit: z.number().int().min(1).max(250).optional(),
   includeImages: z.boolean().optional().describe('Добавить видимые иллюстрации и формулы из области задания'),
+  query: z.string().max(200).optional().describe('Показать элементы, в чьей подписи есть этот текст'),
+  includeText: z.boolean().optional().describe('Укажите false, если повторно нужны только элементы и балл'),
 };
 
 function register(name, description, inputSchema, action, readOnlyHint = false) {

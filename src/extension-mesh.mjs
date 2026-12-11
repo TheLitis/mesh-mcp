@@ -19,13 +19,15 @@ export async function initializeExtension() {
 
 export class ExtensionMesh {
   #port;
+  #connectionTimeout;
   #server;
   #socket;
   #pending;
   #queue = Promise.resolve();
 
-  constructor({ port: localPort = port } = {}) {
+  constructor({ port: localPort = port, connectionTimeout = 34000 } = {}) {
     this.#port = localPort;
+    this.#connectionTimeout = connectionTimeout;
   }
 
   get listeningPort() {
@@ -72,6 +74,7 @@ export class ExtensionMesh {
           clearTimeout(deadline);
           this.#socket = socket;
           socket.send(JSON.stringify({ connected: true }));
+          server.emit('mesh-connected', socket);
           return;
         }
         if (frame.ping) { socket.send('{"pong":true}'); return; }
@@ -92,9 +95,16 @@ export class ExtensionMesh {
 
   async #call(method, args = {}) {
     await this.#listen();
+    if (!this.#socket && this.#connectionTimeout) {
+      try {
+        await once(this.#server, 'mesh-connected', { signal: AbortSignal.timeout(this.#connectionTimeout) });
+      } catch (error) {
+        if (error.name !== 'AbortError') throw error;
+      }
+    }
     const socket = this.#socket;
     if (!socket) {
-      throw new Error('Нажмите значок расширения «МЭШ MCP» во вкладке МЭШ, затем повторите вызов.');
+      throw new Error('Chrome не подключился. Откройте Chrome и один раз нажмите значок «МЭШ MCP».');
     }
     const id = randomUUID();
     const { promise, resolve, reject } = Promise.withResolvers();

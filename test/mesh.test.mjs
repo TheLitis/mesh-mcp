@@ -150,19 +150,27 @@ test('расширение Chrome читает и отправляет тест 
 }, async t => {
   const tmp = await mkdtemp(join(tmpdir(), 'mesh-extension-'));
   const extension = join(tmp, 'extension');
-  const mesh = new ExtensionMesh({ port: 0 });
+  let mesh = new ExtensionMesh({ port: 0, connectionTimeout: 0 });
   let context;
   t.after(async () => {
     await mesh.close();
     await context?.close();
     await rm(tmp, { recursive: true, force: true });
   });
-  await assert.rejects(mesh.inspect(), /Нажмите значок/);
+  await assert.rejects(mesh.inspect(), /нажмите значок/);
   await cp(fileURLToPath(new URL('../extension/', import.meta.url)), extension, { recursive: true });
   for (const file of ['manifest.json', 'worker.js']) {
     const path = join(extension, file);
     const source = (await readFile(path, 'utf8')).replace('127.0.0.1:48237', '127.0.0.1:' + mesh.listeningPort);
-    await writeFile(path, source + (file === 'worker.js' ? '\nglobalThis.connectFixture = connect;\n' : ''));
+    await writeFile(path, source + (file === 'worker.js' ? `
+globalThis.connectFixture = async tab => {
+  tabId = tab.id;
+  diaryTabId = tab.id;
+  await chrome.storage.local.set({ enabled: true });
+  await enableReconnect();
+};
+globalThis.reconnectFixture = restoreReconnect;
+` : ''));
   }
   context = await chromium.launchPersistentContext(join(tmp, 'profile'), {
     channel: 'chromium', args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
@@ -187,6 +195,10 @@ test('расширение Chrome читает и отправляет тест 
     }
     throw new Error('Расширение не подключилось к MCP');
   }, diary.url());
+  const personal = await context.newPage();
+  await personal.goto('about:blank#personal');
+  await personal.bringToFront();
+  const personalId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true }))[0].id);
   const act = async (tool, view, label, kind, value) => {
     const id = control(view, label, kind);
     try {
@@ -198,6 +210,12 @@ test('расширение Chrome читает и отправляет тест 
   };
   let view = await mesh.inspect();
   assert.match(view.views[0].accessibility, /Пятница, 11 декабря/);
+  const filtered = await mesh.inspect({ query: 'Задания', includeText: false });
+  assert.equal(filtered.views[0].accessibility, undefined);
+  assert.equal(filtered.matchingControls, 1);
+  assert.equal(control(filtered, 'Задания'), control(view, 'Задания'));
+  assert.ok(JSON.stringify(filtered).length < JSON.stringify(view).length);
+  view = filtered;
   view = await act('open', view, 'Задания');
   assert.match(view.views[0].accessibility, /Электромагнитные колебания/);
   view = await act('open', view, 'Открыть ЦДЗ');
@@ -213,4 +231,17 @@ test('расширение Chrome читает и отправляет тест 
   view = await act('finish', view, 'Подтвердить');
   assert.ok(view.views[0].scoreCandidates.includes('3 из 3 баллов'));
   assert.equal(diary.isClosed(), false);
+  assert.equal(await worker.evaluate(async () => (await chrome.tabs.query({ active: true }))[0].id), personalId);
+
+  const previousPort = mesh.listeningPort;
+  await mesh.close();
+  mesh = new ExtensionMesh({ port: previousPort, connectionTimeout: 1500 });
+  const reconnected = mesh.inspect();
+  await worker.evaluate(async () => {
+    for (let i = 0; i < 10; i++) {
+      if (await chrome.action.getBadgeText({}) !== 'ON') await globalThis.reconnectFixture();
+      await new Promise(resolve => setTimeout(resolve, 75));
+    }
+  });
+  assert.ok((await reconnected).views[0].scoreCandidates.includes('3 из 3 баллов'));
 });
