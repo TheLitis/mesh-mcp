@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.3.1' }, {
+const server = new McpServer({ name: 'mesh', version: '0.3.2' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
@@ -24,6 +24,8 @@ const pageOptions = {
   includeImages: z.boolean().optional().describe('Добавить видимые иллюстрации и формулы из области задания'),
   query: z.string().max(200).optional().describe('Показать элементы, в чьей подписи есть этот текст'),
   includeText: z.boolean().optional().describe('Укажите false, если повторно нужны только элементы и балл'),
+  challengeId: z.string().regex(/^\d{1,15}$/).optional().describe('Выбрать уже открытую вкладку ЦДЗ по номеру теста'),
+  focus: z.boolean().optional().describe('С challengeId переключить Chrome на вкладку этого теста'),
 };
 
 function register(name, description, inputSchema, action, readOnlyHint = false) {
@@ -58,7 +60,8 @@ register('mesh_open_element', 'Открыть день, неделю, задан
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id));
 register('mesh_answer', 'Выбрать вариант ответа по ID или заполнить видимое поле. ' +
   'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку. ' +
-  'В задании на соответствие используйте id источника и targetId элемента назначения из того же снимка.',
+  'В задании на соответствие, заполнение пропусков или сортировку используйте id источника ' +
+  'и targetId элемента назначения из того же снимка.',
   { ...reference, value: z.union([z.string().max(8000), z.boolean()]).optional(),
     targetId: z.number().int().positive().optional() },
   ({ snapshotId, id, value, targetId }) => {

@@ -7,25 +7,55 @@ export async function meshDom(method, args) {
       !element.closest('[inert], [aria-hidden=true]');
   };
   const selector = 'a[href],button,summary,input,textarea,select,label:has(input),[role=button],' +
-    '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[contenteditable=true],' +
+    '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[role=combobox],[aria-haspopup=listbox],[contenteditable=true],' +
     '[tabindex]:not([tabindex="-1"])';
   const submission = /^(?:завершить(?: (?:досрочно|тест(?:ирование)?|попытку|прохождение))?|закончить(?: (?:тест(?:ирование)?|попытку|прохождение))?|отправить(?: (?:тест|ответы|результат))?|сдать(?: тест)?|подтвердить|да(?:,? завершить)?)$/iu;
   const choices = ['checkbox', 'radio', 'option'];
   const site = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
   if (!site.test(location.href)) throw new Error('Вкладка находится за пределами МЭШ.');
-  const matching = /Установите соответствие|Сопоставьте/iu.test(document.body?.innerText);
+  const taskText = document.body?.innerText ?? '';
+  const matching = /Установите соответствие|Сопоставьте/iu.test(taskText);
+  const ordering = /Распределите объекты по порядку|Расставьте этапы/iu.test(taskText);
+  const fill = /Заполните пропуски подходящими/iu.test(taskText);
+  const table = /Заполните пустые ячейки таблицы/iu.test(taskText);
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
 
   function matchingTarget(element) {
-    if (!matching || !(element instanceof HTMLElement || element instanceof SVGElement) ||
+    if (ordering && (element.matches('[aria-roledescription=sortable], [data-rbd-draggable-id], [data-rfd-draggable-id]') ||
+        element.matches('button,[role=button]') && /^\d+\.\s/u.test(normalize(element.innerText)))) return true;
+    if ((!matching && !fill) || !(element instanceof HTMLElement || element instanceof SVGElement) ||
         element.matches('a,button,input,textarea,select,header *,nav *') ||
         element.closest('a,button,header,nav')) return false;
     if (element.matches(handles)) return true;
+    if (fill && !normalize(element.innerText) && element.matches('div,span,p,li,td')) {
+      const { width, height } = element.getBoundingClientRect();
+      const cls = element.getAttribute('class') || '';
+      if (width >= 8 && height >= 8 && height <= 155 &&
+          (/drop|empty|placeholder|gap|blank|slot|target|answer/i.test(cls) ||
+            /\u00a0|\u200b/.test(element.textContent) ||
+            element.hasAttribute('data-placeholder') || element.hasAttribute('aria-dropeffect'))) return true;
+    }
     const cursor = getComputedStyle(element).cursor;
     if (!['pointer', 'grab', 'grabbing', 'move'].includes(cursor)) return false;
     return getComputedStyle(element.parentElement).cursor !== cursor ||
-      /(?:draggable|droppable|matching|connection|relation|connector|columnitem)/i.test(element.getAttribute('class') || '');
+      /(?:draggable|droppable|matching|connection|relation|connector|columnitem|blank|placeholder)/i.test(element.getAttribute('class') || '');
+  }
+
+  function mediaUrls(root) {
+    const result = [];
+    for (const media of root.querySelectorAll('img,svg image,object,[style*="background"],[role=img]')) {
+      if (!visible(media)) continue;
+      const background = getComputedStyle(media).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+      const source = media.currentSrc || media.getAttribute('src') || media.getAttribute('href') ||
+        media.getAttribute('xlink:href') || media.getAttribute('data') || background;
+      if (!source) continue;
+      const url = new URL(source, location.href);
+      if (site.test(url.href) && /\.(?:png|jpe?g|gif|webp|svg)$/i.test(url.pathname)) {
+        result.push(url.origin + url.pathname);
+      }
+    }
+    return [...new Set(result)].slice(0, 15);
   }
 
   function describe(element) {
@@ -38,10 +68,17 @@ export async function meshDom(method, args) {
     const formLabel = Array.from((input || element).labels || [], label => label.innerText).join(' ');
     const isMatch = matchingTarget(element);
     const rect = isMatch ? element.getBoundingClientRect() : undefined;
+    const cell = table ? element.closest('td, [role=cell]') : undefined;
+    const rowLabel = cell && normalize(cell.parentElement.firstElementChild?.innerText);
+    const dropdown = cell && cell !== cell.parentElement.firstElementChild &&
+      (kind === 'combobox' || element.hasAttribute('aria-haspopup') ||
+        element.hasAttribute('aria-expanded') || element === cell ||
+        getComputedStyle(element).cursor === 'pointer');
     const label = normalize(element.getAttribute('aria-label') || labelled || formLabel ||
       element.innerText || element.getAttribute('placeholder') || element.title ||
       (kind === 'submit' ? element.value : '') || (isMatch ? element.getAttribute('alt') ||
-        element.querySelector('img')?.getAttribute('alt') || 'Элемент соответствия' : '')).slice(0, 300);
+        element.querySelector('img')?.getAttribute('alt') || 'Элемент соответствия' : '') ||
+      (dropdown ? rowLabel : '')).slice(0, 300);
     const editable = (element === input && ['text', 'number', 'search'].includes(kind)) ||
       kind === 'textarea' || element.isContentEditable;
     const options = element instanceof HTMLSelectElement ? Array.from(element.options).flatMap((option, index) =>
@@ -51,23 +88,30 @@ export async function meshDom(method, args) {
     const checked = element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected') ??
       element.getAttribute('aria-pressed') ?? input?.checked;
     const anchor = element.closest('a[href]');
+    const media = args.includeImages && choices.includes(kind)
+      ? mediaUrls(element.closest('label,[role=radio],[role=checkbox]') ?? element.parentElement)
+      : [];
     return {
-      label, kind, editable, options, selected: checked === true || checked === 'true',
+      label, kind: dropdown && !['select', 'option'].includes(kind) ? 'combobox' : kind,
+      editable, options, selected: checked === true || checked === 'true',
       disabled: element.matches(':disabled') || Boolean(input?.disabled) ||
         element.getAttribute('aria-disabled') === 'true',
       dialog: Boolean(element.closest('dialog, [role=dialog], [role=alertdialog]')),
       href: anchor?.href, opensTab: anchor?.target === '_blank',
       ...(isMatch && { matching: true, x: Math.round(rect.left), y: Math.round(rect.top),
         width: Math.round(rect.width), height: Math.round(rect.height) }),
+      ...(media.length && { mediaUrls: media }),
     };
   }
 
   if (method === 'read') {
-    const candidates = document.querySelectorAll(matching ? selector + ',div,span,img,svg,[draggable]' : selector);
+    const extra = matching || ordering || fill ? ',div,span,p,li,td,img,svg,[draggable]' :
+      table ? ',td,td div,td span,[role=cell]' : '';
+    const candidates = document.querySelectorAll(selector + extra);
     const entries = Array.from(candidates).flatMap(element => {
-      if ((!element.matches(selector) && !matchingTarget(element)) || !visible(element)) return [];
+      if (!visible(element)) return [];
       const data = describe(element);
-      return data ? [{ element, data }] : [];
+      return data && (element.matches(selector) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
     globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries };
     const body = document.body?.innerText ?? '';
@@ -105,8 +149,10 @@ export async function meshDom(method, args) {
     }
     return {
       url: location.origin + location.pathname,
-      accessibility: [body.slice(0, 36000), ...illustrations].join('\n').slice(0, 38000),
+      accessibility: [body.slice(0, 36000), ...illustrations,
+        ...(args.includeImages ? mediaUrls(document) : [])].join('\n').slice(0, 38000),
       scoreCandidates, images, truncated: body.length > 36000,
+      ...(args.includeImages && { mediaUrls: mediaUrls(document) }),
       controls: entries.map(({ data: { href, opensTab, ...data } }) => ({
         ...data, options: data.options?.map(({ label, selected }) => ({ label, selected })),
       })),
@@ -140,7 +186,7 @@ export async function meshDom(method, args) {
         send('dragover', target);
         send('drop', target);
         send('dragend', element);
-      } else if (current.width <= 32 && describe(target).width <= 32) {
+      } else if (ordering || fill || current.width <= 32 && describe(target).width <= 32) {
         const center = node => {
           const rect = node.getBoundingClientRect();
           return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -205,6 +251,15 @@ export async function meshDom(method, args) {
     throw new Error('Выберите инструмент, который соответствует действию.');
   }
   if (current.opensTab) return { url: current.href };
+  if (current.kind === 'combobox') {
+    const target = element.matches('td,[role=cell]')
+      ? element.querySelector('[role=combobox], [aria-haspopup], [tabindex], button, select') ||
+        element.firstElementChild || element
+      : element;
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    target.click();
+    return {};
+  }
   element.click();
   return {};
 }

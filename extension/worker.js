@@ -174,7 +174,20 @@ async function act(method, args) {
 }
 
 async function dispatch({ method, args }) {
-  if (method === 'read') return read(args);
+  if (method === 'read') {
+    if (args.challengeId) {
+      if (!/^\d{1,15}$/.test(args.challengeId)) throw new Error('Некорректный номер теста.');
+      const base = 'https://uchebnik.mos.ru/exam/challenge/' + args.challengeId;
+      const candidates = (await chrome.tabs.query({ url: base + '*' }))
+        .filter(tab => tab.url && new URL(tab.url).pathname === new URL(base).pathname);
+      const selected = candidates.sort((a, b) => (b.lastAccessed ?? b.id) - (a.lastAccessed ?? a.id))[0];
+      if (!selected) throw new Error('Вкладка этого теста пока не открыта.');
+      if (args.focus) await chrome.tabs.update(selected.id, { active: true });
+      tabId = selected.id;
+      snapshot = undefined;
+    }
+    return read(args);
+  }
   if (method === 'section') return section(args.name);
   if (['answer', 'open', 'finish'].includes(method)) return act(method, args);
   throw new Error('Неизвестная операция MCP.');
