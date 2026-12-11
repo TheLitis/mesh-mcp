@@ -174,6 +174,7 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
     screenshot: screenshotCaptured,
     media: controls.some(control => control.mediaUrls?.length),
   });
+  snapshot.question = assessment?.number;
   let matchingControls = search
     ? controls.filter(control => control.label.toLocaleLowerCase('ru').includes(search))
     : controls;
@@ -185,7 +186,7 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
       if (!view.accessibility) continue;
       const startAt = view.accessibility.search(/^ЗАДАНИЕ\s+\d+\s*$/imu);
       if (startAt >= 0) view.accessibility = view.accessibility.slice(startAt)
-        .split('\n').filter(line => line.trim() && line !== 'Ваш ответ отправлен').join('\n');
+        .split('\n').filter(line => line.trim() && !/^(?:Ваш ответ отправлен|Draggable item\b)/u.test(line)).join('\n');
     }
   }
   const examLoading = examUrl.test(tab.url) &&
@@ -249,9 +250,9 @@ async function section(name, options) {
   return readAfterNavigation(options);
 }
 
-async function readAfterNavigation(options, retries = 4) {
+async function readAfterNavigation(options, retries = 4, ready = view => view.status !== 'page_loading_or_empty') {
   let view = await read(options);
-  for (let i = 0; view.status === 'page_loading_or_empty' && i < retries; i++) {
+  for (let i = 0; !ready(view) && i < retries; i++) {
     await delay(250);
     view = await read(options);
   }
@@ -319,6 +320,7 @@ async function act(method, args) {
   }
   const diaryLaunch = method === 'open' && item.kind === 'button' && item.label === 'Перейти' &&
     diaryUrl.test(tab.url);
+  const question = snapshot.question;
   snapshot = undefined;
   if (diaryLaunch) return openDiaryTest(tab, item, args);
   const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
@@ -332,7 +334,16 @@ async function act(method, args) {
     }
   }
   if (method === 'finish') await delay(100);
-  return readAfterNavigation();
+  if (method === 'open' && item.label === 'Открыть историю прохождений' && examUrl.test(tab.url)) {
+    return readAfterNavigation(undefined, 5, view => view.views.some(page =>
+      /(?:^|\n)(?:Попытка №|Нет (?:попыток|прохождений))/iu.test(page.accessibility ?? '')));
+  }
+  if (method === 'open' && question && /^(?:\d+|Далее|Назад)$/u.test(item.label)) {
+    const target = item.label === 'Далее' ? question + 1 : item.label === 'Назад' ? question - 1 : Number(item.label);
+    return readAfterNavigation(undefined, 4, view => view.assessment?.number === target &&
+      (!view.assessment.gaps?.includes('noAnswerControls') || view.controls.some(control => control.label === 'Изменить ответ')));
+  }
+  return readAfterNavigation(method === 'answer' && examUrl.test(tab.url) ? { brief: true } : undefined);
 }
 
 function setMatchingViewport(compact) {
@@ -376,8 +387,15 @@ async function answerQuestion(args) {
   if (!snapshot || snapshot.tabId !== tabId || snapshot.url !== tab.url || snapshot.snapshotId !== args.snapshotId) {
     throw new Error('Снимок устарел. Прочитайте текущий вопрос.');
   }
-  const documentId = snapshot.controls[args.answers[0].id - 1]?.documentId;
-  const answers = args.answers.map(answer => {
+  const documentId = snapshot.controls[(args.order?.[0] ?? args.answers[0].id) - 1]?.documentId;
+  const order = args.order?.map(id => {
+    const item = snapshot.controls[id - 1];
+    if (!item?.matching || item.disabled || item.documentId !== documentId) {
+      throw new Error('Передайте ID элементов одного списка из последнего снимка.');
+    }
+    return item.index;
+  });
+  const answers = (args.answers ?? []).map(answer => {
     const item = snapshot.controls[answer.id - 1];
     if (!item || item.disabled || item.documentId !== documentId) {
       throw new Error('Используйте элементы одного вопроса из последнего снимка.');
@@ -389,7 +407,7 @@ async function answerQuestion(args) {
     return { index: item.index, pairIndex: pair.index };
   });
   snapshot = undefined;
-  const plan = answers.every(answer => answer.pairIndex !== undefined)
+  const plan = answers.length && answers.every(answer => answer.pairIndex !== undefined)
     ? await runDom(documentId, 'matchingPlan', { snapshotId: args.snapshotId, answers })
     : {};
   let outcome;
@@ -407,8 +425,11 @@ async function answerQuestion(args) {
       }
     }
   }
-  outcome ??= await runDom(documentId, 'answerQuestion', { ...args, answers });
-  const view = await readAfterNavigation({ brief: true, includeText: !outcome.saved || outcome.advanced });
+  outcome ??= await runDom(documentId, 'answerQuestion', { ...args, answers, order });
+  const options = { brief: true, includeText: !outcome.saved || outcome.advanced };
+  const view = outcome.advanced
+    ? await readAfterNavigation(options, 4, next => Boolean(next.assessment && !next.assessment.gaps?.includes('noAnswerControls')))
+    : await readAfterNavigation(options);
   return { ...view, answerOutcome: outcome };
 }
 

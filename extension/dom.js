@@ -154,11 +154,16 @@ export async function meshDom(method, args) {
     const extra = matching || ordering || fill ? ',div,span,p,li,td,img,svg,[draggable]' :
       table ? ',td,td div,td span,[role=cell]' : '';
     const candidates = document.querySelectorAll(selector + extra);
-    const entries = Array.from(candidates).flatMap(element => {
+    let entries = Array.from(candidates).flatMap(element => {
       if (!targetVisible(element)) return [];
       const data = describe(element);
       return data && (element.matches(selector) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
+    if (fill) {
+      const placeholders = entries.filter(entry => entry.data.placeholder);
+      entries = entries.filter(entry => !entry.data.placeholder || !placeholders.some(other =>
+        other !== entry && entry.element.contains(other.element)));
+    }
     globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
     const body = document.body?.innerText ?? '';
     const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
@@ -345,6 +350,7 @@ export async function meshDom(method, args) {
     }
     if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
     const heading = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+\d+\s*$/imu)?.[0].trim();
+    const dirty = () => /^Вы не сохранили ответ\s*$/imu.test(document.body?.innerText ?? '');
     const original = heading();
     if (!original) throw new Error('Откройте вопрос теста.');
     const button = label => Array.from(document.querySelectorAll('button,[role=button]'))
@@ -412,9 +418,136 @@ export async function meshDom(method, args) {
       globalThis.meshMcpSnapshot = snapshot;
       return meshDom('answer', { ...answer, snapshotId: args.snapshotId });
     };
+    const currentQuestion = () => heading() === original && location.href === snapshot.url &&
+      snapshot.inputRevision === inputRevision();
+    const waitForChange = (condition, timeout = 900) => new Promise(resolve => {
+      const check = () => {
+        if (!currentQuestion() || condition()) complete(currentQuestion());
+      };
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(() => complete(currentQuestion() && condition()), timeout);
+      function complete(result) {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(result);
+      }
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      check();
+    });
+    const move = async (source, target) => {
+      const index = snapshot.entries.length;
+      snapshot.entries.push({ element: source, data: describe(source) }, { element: target, data: describe(target) });
+      try {
+        await apply({ index, pairIndex: index + 1 });
+      } finally {
+        snapshot.entries.length = index;
+      }
+    };
+    // The player finishes its drag animation before accepting another move or a save.
+    const settlePlacement = () => wait(180);
+    let verifyPlacement;
     const verified = [];
     let applied = 0;
-    for (const answer of args.answers) {
+    try {
+      if (args.order) {
+        if (!ordering) throw new Error('В текущем вопросе нет списка для сортировки.');
+        const items = args.order.map(index => snapshot.entries[index]?.element);
+        const container = items[0]?.parentElement;
+        const rowLabel = element => normalize(element?.innerText).replace(/^\d+\.\s*/u, '');
+        const desired = items.map(rowLabel);
+        const rows = () => Array.from(container?.children ?? []).filter(element =>
+          targetVisible(element) && matchingTarget(element));
+        const initial = rows();
+        if (!container || new Set(desired).size !== items.length || desired.includes('') ||
+            initial.length !== items.length || !items.every(item => initial.includes(item))) {
+          throw new Error('Передайте все элементы одного списка с различимыми подписями.');
+        }
+        const prefix = length => rows().slice(0, length).every((item, index) => rowLabel(item) === desired[index]);
+        for (const [position, label] of desired.entries()) {
+          if (!currentQuestion()) throw new Error('Вопрос изменился до сохранения.');
+          const live = rows();
+          const source = live.find(item => rowLabel(item) === label);
+          if (!source || live.length !== desired.length) throw new Error('Список изменился до сохранения.');
+          if (source !== live[position]) {
+            await move(source, live[position]);
+            if (!await waitForChange(() => rows().length === desired.length && prefix(position + 1))) {
+              throw new Error('МЭШ не подтвердила позицию элемента ' + (position + 1) + '.');
+            }
+            await settlePlacement();
+            if (!prefix(position + 1)) throw new Error('МЭШ изменила позицию элемента ' + (position + 1) + '.');
+          }
+          applied++;
+        }
+        verifyPlacement = () => rows().length === desired.length && prefix(desired.length);
+      } else if (fill && args.answers.some(answer => answer.pairIndex !== undefined)) {
+        const placeholders = snapshot.entries.filter(entry => entry.data.placeholder).map(entry => entry.element);
+        const pairs = args.answers.map(({ index, pairIndex }) => {
+          const source = snapshot.entries[index]?.element;
+          const target = snapshot.entries[pairIndex]?.element;
+          const label = normalize(source?.innerText || source?.getAttribute('aria-label') || source?.getAttribute('alt'));
+          if (!label || !placeholders.includes(target) || placeholders.includes(source)) {
+            throw new Error('Укажите подписанный элемент и пустой пропуск для каждой пары.');
+          }
+          return { source, target, label };
+        });
+        const address = element => {
+          const path = [];
+          for (let node = element; node !== document.body; node = node.parentElement) {
+            path.unshift(Array.from(node.parentElement.children).indexOf(node));
+          }
+          return () => element.isConnected ? element : path.reduce((node, index) => node?.children[index], document.body);
+        };
+        const nested = (left, right) => left.contains(right) || right.contains(left);
+        const moves = pairs.map(({ source, target, label }) => {
+          let zone = target;
+          while (zone.parentElement && zone.parentElement !== document.body &&
+            !pairs.some(pair => zone.parentElement.contains(pair.source) || pair.target !== target && zone.parentElement.contains(pair.target)) &&
+            !placeholders.some(other => zone.parentElement.contains(other) && !nested(other, target))) {
+            zone = zone.parentElement;
+          }
+          const getZone = address(zone);
+          const targetLabel = node => normalize(node?.innerText || node?.getAttribute('aria-label') || node?.getAttribute('alt'));
+          const getBank = address(source.parentElement);
+          const getSource = () => {
+            if (source.isConnected && getBank()?.contains(source)) return source;
+            const candidates = Array.from(getBank()?.children ?? []).filter(node =>
+              targetVisible(node) && matchingTarget(node) && targetLabel(node) === label);
+            return candidates.length === 1 ? candidates[0] : undefined;
+          };
+          const filled = () => {
+            const area = getZone();
+            return Boolean(area && [area, ...area.querySelectorAll('div,span,li,button,img,[role=button]')]
+              .some(node => targetVisible(node) && targetLabel(node) === label));
+          };
+          return { getZone, getSource, targetLabel, label, filled };
+        });
+        if (moves.some(({ getZone }, i) => moves.slice(0, i).some(other => nested(other.getZone(), getZone())))) {
+          throw new Error('Выберите отдельный пропуск для каждого элемента.');
+        }
+        for (const [position, placement] of moves.entries()) {
+          const { getZone, getSource, targetLabel, label, filled } = placement;
+          if (!currentQuestion()) throw new Error('Вопрос изменился до сохранения.');
+          const zone = getZone();
+          const source = getSource();
+          const candidates = zone ? [zone, ...zone.querySelectorAll('div,span,p,li,td,[role=button]')] : [];
+          const targets = candidates.filter(node => targetVisible(node) && fillTarget(node));
+          const target = targets.findLast(node => !targets.some(other => node !== other && node.contains(other)));
+          if (!source || targetLabel(source) !== label || !target || filled()) {
+            throw new Error('Элемент или пропуск ' + (position + 1) + ' изменился.');
+          }
+          await move(source, target);
+          if (!await waitForChange(filled)) {
+            throw new Error('МЭШ не подтвердила заполнение пропуска ' + (position + 1) + '.');
+          }
+          applied++;
+        }
+        await settlePlacement();
+        verifyPlacement = () => moves.every(placement => placement.filled());
+      }
+    } catch (error) {
+      return finish(applied, false, false, snapshot.inputRevision !== inputRevision() ? interrupted : error.message);
+    }
+    for (const answer of verifyPlacement ? [] : args.answers) {
       if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
       if (heading() !== original || location.href !== snapshot.url) {
         return finish(applied, false, false, 'Вопрос изменился. Проверьте уже выполненные действия.');
@@ -450,16 +583,17 @@ export async function meshDom(method, args) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
     }
     try {
+      if (verifyPlacement && !verifyPlacement()) {
+        return finish(applied, false, false, 'МЭШ изменила размещение до сохранения.');
+      }
       if (!verified.every(connectionExists)) {
         return finish(applied, false, false, 'Одна из связей исчезла до сохранения. Ответ не сохранён.');
       }
     } catch (error) {
       return finish(applied, false, false, error.message);
     }
-    const save = button('Ответить');
-    if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
-    const saved = await new Promise(resolve => {
-      const current = () => heading() !== original || Boolean(button('Изменить ответ'));
+    const confirmSave = save => new Promise(resolve => {
+      const current = () => Boolean(heading() && heading() !== original || button('Изменить ответ') && !dirty());
       const observer = new MutationObserver(() => { if (current()) complete(true); });
       const timer = setTimeout(() => complete(current()), 3500);
       function complete(value) {
@@ -471,15 +605,30 @@ export async function meshDom(method, args) {
       save.click();
       if (current()) complete(true);
     });
+    const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
+    const save = saveButton();
+    if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
+    let saved = await confirmSave(save);
+    if (verifyPlacement && !saved && currentQuestion() && verifyPlacement()) {
+      const retry = saveButton();
+      if (retry) saved = await confirmSave(retry);
+    }
     if (!saved) return finish(applied, false, false, 'МЭШ пока не подтвердила сохранение.');
     if (heading() !== original) return finish(applied, true, true);
     if (snapshot.inputRevision !== inputRevision()) return finish(applied, true, false, interrupted);
     const next = args.advance && button('Далее');
     if (next) {
       next.click();
-      await settleEvent();
+      await new Promise(resolve => {
+        const check = () => { if (heading() && heading() !== original) complete(); };
+        const observer = new MutationObserver(check);
+        const timer = setTimeout(complete, 900);
+        function complete() { clearTimeout(timer); observer.disconnect(); resolve(); }
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      });
     }
-    return finish(applied, true, heading() !== original);
+    return finish(applied, true, Boolean(heading() && heading() !== original));
   }
   const entry = snapshot?.entries[args.index];
   if (!entry || snapshot.id !== args.snapshotId || snapshot.url !== location.href ||

@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.6.5' }, {
+const server = new McpServer({ name: 'mesh', version: '0.6.6' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника. ' +
@@ -74,6 +74,7 @@ register('mesh_answer', 'Выбрать вариант ответа по ID ил
     return mesh.answer(snapshotId, id, value, targetId);
   });
 register('mesh_answer_question', 'Заполнить и сохранить один вопрос за один вызов. ' +
+  'Для сортировки передайте order — ID всех элементов в итоговом порядке. Для пропусков используйте пары id и targetId в answers. ' +
   'advance=true переходит к следующему вопросу после подтверждения сохранения. Тест не завершает.',
   {
     snapshotId: reference.snapshotId,
@@ -81,11 +82,13 @@ register('mesh_answer_question', 'Заполнить и сохранить од�
       id: reference.id,
       value: z.union([z.string().max(8000), z.boolean()]).optional(),
       targetId: reference.id.optional(),
-    })).min(1).max(25),
+    })).min(1).max(25).optional(),
+    order: z.array(reference.id).min(2).max(50).optional(),
     advance: z.boolean().optional(),
   },
   args => {
     if (!(mesh instanceof ExtensionMesh)) throw new Error('Сохранение вопроса одним вызовом доступно через расширение Chrome.');
+    if (Boolean(args.answers) === Boolean(args.order)) throw new Error('Передайте либо answers, либо order.');
     return mesh.answerQuestion(args);
   });
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +

@@ -100,6 +100,70 @@ test('читает нарисованные варианты и сохраняе
   assert.equal(await page.getByRole('option', { name: 'тюрьмы' }).isVisible(), true);
 });
 
+test('сохраняет пакет сортировки и пропусков после перерисовки и отклоняет потерянный перенос', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <style>.blank { display:inline-block; width:120px; height:24px } button { display:block }</style>
+    <main><p>ЗАДАНИЕ 1</p><p id="instruction"></p><section id="task"></section><button id="save">Ответить</button></main>
+    <script>
+      const task = document.querySelector('#task');
+      const instruction = document.querySelector('#instruction');
+      document.querySelector('#save').onclick = event => event.target.textContent = 'Изменить ответ';
+      const mode = location.pathname.split('/').pop();
+      let carried;
+      if (mode === 'sort') {
+        instruction.textContent = 'Распределите объекты по порядку';
+        const order = ['В', 'Б', 'А'];
+        const draw = () => task.innerHTML = order.map((item, index) =>
+          '<button data-rbd-draggable-id="' + item + '">' + (index + 1) + '. ' + item + '</button>').join('');
+        task.onpointerdown = event => { carried = event.target.dataset.rbdDraggableId; };
+        task.onpointerup = event => {
+          const position = order.indexOf(event.target.dataset.rbdDraggableId);
+          order.splice(order.indexOf(carried), 1);
+          order.splice(position, 0, carried);
+          draw();
+        };
+        draw();
+      } else {
+        instruction.textContent = 'Заполните пропуски подходящими по смыслу элементами';
+        const pool = ['Первое слово', 'Второе слово'];
+        const values = ['', ''];
+        const draw = () => task.innerHTML = '<div id="bank">' + pool.map(item =>
+          '<div draggable="true">' + item + '</div>').join('') + '</div>' + values.map((value, i) =>
+          '<p>Строка ' + (i + 1) + ' <span class="blank" data-slot="' + i + '">' + (value || '&nbsp;') + '</span></p>').join('');
+        task.ondragstart = event => { carried = event.target.textContent; };
+        task.ondrop = event => {
+          const slot = event.target.dataset.slot;
+          if (mode === 'reject' && slot === '1') return;
+          values[slot] = carried;
+          pool.splice(pool.indexOf(carried), 1);
+          draw();
+        };
+        draw();
+      }
+    </script>` }));
+  for (const mode of ['sort', 'fill', 'reject']) {
+    await page.goto('https://uchebnik.mos.ru/exam/challenge/' + mode);
+    await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+    const outcome = await page.evaluate(async mode => {
+      const snapshotId = 'layout';
+      const { controls } = await globalThis.fixtureMeshDom('read', { snapshotId });
+      const index = label => controls.findIndex(control => control.label === label);
+      const targets = controls.flatMap((control, index) => control.placeholder ? [index] : []);
+      const input = mode === 'sort' ? { order: ['3. А', '2. Б', '1. В'].map(index), answers: [] } : {
+        answers: ['Первое слово', 'Второе слово'].map((label, position) => ({ index: index(label), pairIndex: targets[position] })),
+      };
+      return globalThis.fixtureMeshDom('answerQuestion', { snapshotId, ...input });
+    }, mode);
+    assert.equal(outcome.saved, mode !== 'reject', JSON.stringify(outcome));
+    assert.equal(outcome.applied, { sort: 3, fill: 2, reject: 1 }[mode]);
+    assert.equal(await page.locator('#save').innerText(), mode === 'reject' ? 'Ответить' : 'Изменить ответ');
+    if (mode === 'sort') assert.deepEqual(await page.locator('#task button').allInnerTexts(), ['1. А', '2. Б', '3. В']);
+  }
+});
+
 test('перепроверяет линии соответствия после каждого перетаскивания и перед сохранением', async t => {
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
