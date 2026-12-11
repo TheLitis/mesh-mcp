@@ -34,6 +34,7 @@ export async function meshDom(method, args) {
   const ordering = /Распределите объекты по порядку|Расставьте этапы|Лента времени|Расположите события на ленте времени/iu.test(taskText);
   const fill = /Заполните пропуски подходящими|Подстановка (?:слов|элементов)/iu.test(taskText);
   const table = /Заполните пустые ячейки таблицы/iu.test(taskText);
+  const dropdownGaps = /Выберите подходящий вариант в выпадающем списке/iu.test(taskText);
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
   const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
@@ -133,7 +134,9 @@ export async function meshDom(method, args) {
       ? mediaUrls(element.closest('label,[role=radio],[role=checkbox]') ?? element.parentElement)
       : [];
     return {
-      label, kind: dropdown && !['select', 'option'].includes(kind) ? 'combobox' : kind,
+      label, kind: (dropdown || (dropdownGaps && kind === 'button' &&
+        (/^Ответ не указан[.…]*$/iu.test(label) || element.matches('[aria-haspopup=listbox]')))) &&
+        !['select', 'option'].includes(kind) ? 'combobox' : kind,
       editable, options, selected: checked === true || checked === 'true',
       disabled: element.matches(':disabled') || Boolean(input?.disabled) ||
         element.getAttribute('aria-disabled') === 'true',

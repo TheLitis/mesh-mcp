@@ -11,6 +11,7 @@ const instructions = [
   ['text', 'Напишите ответ в строке (без учета регистра)'],
   ['multipleInputs', 'Множественный ввод'],
   ['textGaps', 'Ввод слов в тексте'],
+  ['textGaps', 'Впишите в пропуски подходящее по смыслу слово'],
   ['dropdownGaps', 'Выберите верные характеристики в выпадающем списке'],
   ['dragGaps', 'Заполните пропуски подходящими по смыслу элементами'],
   ['table', 'Заполните пустые ячейки таблицы'],
@@ -57,7 +58,10 @@ test('читает нарисованные варианты и сохраняе
       body: path.endsWith('/1') ? `
         <main><p>ЗАДАНИЕ 1</p><p>Выберите один из нескольких вариантов</p>
         <label><input type="radio" style="opacity:0" aria-label="Ответ без названия"><img aria-hidden="true" src="/figure.svg" width="70" height="50"></label>
-        </main>` : `
+      </main>` : path.endsWith('/3') ? `
+        <main><p>ЗАДАНИЕ 3</p><p>Выберите подходящий вариант в выпадающем списке</p>
+        <button onmousedown="document.querySelector('[role=option]').hidden=false">Ответ не указан...</button>
+        <div role="option" hidden>тюрьмы</div></main>` : `
         <main><p>ЗАДАНИЕ 2</p><p>Заполните пропуски подходящими по смыслу элементами</p>
         <div class="draggable" style="cursor: grab; width: 100px">Слово</div>
         <span class="blank" aria-hidden="true" style="display:inline-block;width:120px;height:24px"
@@ -87,6 +91,13 @@ test('читает нарисованные варианты и сохраняе
   assert.notEqual(pairIndex, -1);
   await run('answer', { snapshotId: 'matching', index, pairIndex });
   assert.match(await page.locator('main').innerText(), /Ответ записан/);
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/3');
+  await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+  const dropdown = await run('read', { snapshotId: 'dropdown' });
+  const dropdownIndex = dropdown.controls.findIndex(control => control.kind === 'combobox');
+  assert.notEqual(dropdownIndex, -1);
+  await run('open', { snapshotId: 'dropdown', index: dropdownIndex });
+  assert.equal(await page.getByRole('option', { name: 'тюрьмы' }).isVisible(), true);
 });
 
 test('перепроверяет линии соответствия после каждого перетаскивания и перед сохранением', async t => {
