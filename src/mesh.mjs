@@ -98,8 +98,12 @@ export class Mesh {
       });
     }
     if (!this.#page || this.#page.isClosed()) {
-      this.#page = this.#context.pages().find(page => isMesh(page.url())) ||
-        this.#context.pages()[0] || await this.#context.newPage();
+      const pages = this.#context.pages();
+      const meshPages = pages.filter(page => isMesh(page.url()));
+      const visible = await Promise.all(meshPages.map(page =>
+        page.evaluate(() => document.visibilityState === 'visible').catch(() => false)));
+      this.#page = meshPages.find((_, index) => visible[index]) || meshPages[0] ||
+        pages[0] || await this.#context.newPage();
       if (this.#page.url() === 'about:blank') await this.goto(diaryUrl);
     }
     return this.#page;
@@ -112,12 +116,19 @@ export class Mesh {
 
   async openDiary() {
     await this.browser();
-    if (!this.#page.url().startsWith(diaryUrl + 'diary/')) await this.goto(diarySections.Расписание);
+    if (!this.#page.url().startsWith(diaryUrl + 'diary/') || new URL(this.#page.url()).pathname === '/diary/') {
+      await this.goto(diarySections.Расписание);
+    }
     return this.inspect();
   }
 
   async section(name) {
     const view = await this.inspect();
+    if (view.status === 'page_loading_or_empty' && isMesh(this.#page.url()) &&
+        new URL(this.#page.url()).pathname === '/diary/') {
+      await this.goto(diarySections[name]);
+      return this.inspect();
+    }
     if (view.status !== 'ok') return view;
     const entries = this.#snapshot.entries;
     const candidates = entries.flatMap((item, index) =>
@@ -233,7 +244,8 @@ export class Mesh {
       throw new Error(finishing ? 'Выберите видимую кнопку завершения или подтверждения.' :
         'Для ответов и завершения используйте отдельные инструменты.');
     }
-    return this.mutate(() => locator.click(), current.opensTab);
+    const popupTimeout = current.opensTab ? 8000 : current.label === 'Перейти' ? 3500 : 0;
+    return this.mutate(() => locator.click(), popupTimeout);
   }
 
   async answer(snapshotId, id, value) {
@@ -259,11 +271,14 @@ export class Mesh {
     return this.mutate(() => locator.click());
   }
 
-  async mutate(action, opensTab = false) {
+  async mutate(action, popupTimeout = 0) {
     const pages = new Set(this.#context.pages());
     const previous = this.#page;
     this.#snapshot = undefined;
-    const pendingPopup = opensTab ? previous.waitForEvent('popup', { timeout: 8000 }) : undefined;
+    const pendingPopup = popupTimeout ? previous.waitForEvent('popup', { timeout: popupTimeout })
+      .catch(error => {
+        if (error.name !== 'TimeoutError') throw error;
+      }) : undefined;
     const [opened] = await Promise.all([pendingPopup, action()]);
     const popup = opened || this.#context.pages().find(page => !pages.has(page));
     if (popup) {
