@@ -179,6 +179,8 @@ globalThis.reconnectFixture = restoreReconnect;
   });
   const routes = {
     ...screens,
+    '/diary/schedules': screens['/diary/schedules'] + '<script>setTimeout(() => {\n' +
+      'document.querySelector("main").insertAdjacentHTML("beforeend", "<p>09:00 - 09:45</p>"); }, 350)</script>',
     '/task': '<main><h1>Физика</h1><a href="/quiz">Перейти</a></main>',
     '/quiz': screens['/quiz'].replace('this.hidden = true;', "this.textContent = 'Изменить ответ';")
       .replace('Следующий вопрос', 'Далее'),
@@ -188,6 +190,10 @@ globalThis.reconnectFixture = restoreReconnect;
       <input name="fixture" value="556"></form></main>`,
     '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
     '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Приступить</button></main>',
+    '/diary/homeworks/homeworks': `<main><button>Дневник</button><section></section></main>
+      <script>document.querySelector('section').innerHTML = '<button>Прошедшие</button>';
+        setTimeout(() => { document.querySelector('section').insertAdjacentHTML('beforeend',
+          '<h2>Понедельник, 14 декабря</h2><p>Задание по физике</p>'); }, 500)</script>`,
   };
   await context.route(new URL(diaryUrl).origin + '/**', async route => {
     const url = new URL(route.request().url());
@@ -323,7 +329,9 @@ globalThis.reconnectFixture = restoreReconnect;
     const openingDiary = mesh.section('Расписание');
     const workPage = await created;
     await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
-    assert.match((await openingDiary).views[0].accessibility, /Пятница, 11 декабря/);
+    const schedule = (await openingDiary).views[0].accessibility;
+    assert.match(schedule, /Пятница, 11 декабря/);
+    assert.match(schedule, /09:00 - 09:45/);
     await workPage.goto(new URL(card, diaryUrl).href);
     const task = await mesh.inspect();
     const beforePopup = await windowsState();
@@ -355,4 +363,12 @@ globalThis.reconnectFixture = restoreReconnect;
   if (!duplicate.isClosed()) await duplicate.waitForEvent('close', { timeout: 1500 });
   assert.equal(unfinished.isClosed(), false);
   assert.equal(personal.isClosed(), false);
+  const diaryCreated = context.waitForEvent('page');
+  const homework = mesh.section('Задания');
+  const homeworkTab = await diaryCreated;
+  await homeworkTab.goto(new URL('/diary/homeworks/homeworks', diaryUrl).href);
+  const homeworkView = await homework;
+  assert.ok(homeworkView.controls.some(control => control.label === 'Прошедшие'));
+  assert.match(homeworkView.views[0].accessibility, /Задание по физике/);
+  assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
 });
