@@ -189,6 +189,7 @@ globalThis.restoreWorkspaceFixture = async () => {
     '/quiz': screens['/quiz'].replace('this.hidden = true;', "this.textContent = 'Изменить ответ';")
       .replace('Следующий вопрос', 'Далее'),
     '/diary/task-get': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=555\',\'_blank\').focus()">Перейти</button></main>',
+    '/diary/task-material': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=999\',\'_blank\')">Перейти</button></main>',
     '/diary/task-picker': '<main><a href="/diary/task-get" target="_blank">Карточка</a></main>',
     '/diary/task-form': `<main><button onclick="window.open('', 'fixture'); document.querySelector('form').submit()">Перейти</button>
       <form hidden method="post" target="fixture" action="/api/launcher/v1/launch?fixture=556">
@@ -205,6 +206,8 @@ globalThis.restoreWorkspaceFixture = async () => {
     const path = url.pathname;
     if (path === '/api/launcher/v1/launch') {
       const fixture = url.searchParams.get('fixture');
+      if (fixture === '999') return route.fulfill({ contentType: 'text/html; charset=utf-8',
+        body: '<script>history.replaceState(null, "", "/viewer/999")</script><button>Материал</button>' });
       if (fixture === '555' && route.request().method() === 'GET' ||
           fixture === '556' && route.request().postData() === 'fixture=556') {
         const path = '/exam/challenge/' + fixture;
@@ -387,4 +390,11 @@ globalThis.restoreWorkspaceFixture = async () => {
   assert.ok(homeworkView.controls.some(control => control.label === 'Прошедшие'));
   assert.match(homeworkView.views[0].accessibility, /Задание по физике/);
   assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
+  const material = new URL('/diary/task-material', diaryUrl).href;
+  await homeworkTab.goto(material);
+  const materialCard = await mesh.inspect();
+  const countBefore = context.pages().length;
+  await assert.rejects(act('open', materialCard, 'Перейти'), /Вкладка возвращена к карточке/);
+  assert.equal(homeworkTab.url(), material);
+  assert.equal(context.pages().length, countBefore);
 });

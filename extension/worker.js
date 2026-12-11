@@ -265,15 +265,28 @@ async function openDiaryTest(tab, item, args) {
     }
   }
   await rememberTest(tab);
-  let view = await readAfterNavigation();
-  for (let i = 0; i < 12 && !view.views.some(v => /\/exam\/challenge\//.test(v.url)); i++) {
-    await delay(200);
+  let view;
+  try {
     view = await readAfterNavigation();
+    for (let i = 0; i < 12 && !view.views.some(v => examUrl.test(v.url)); i++) {
+      await delay(200);
+      view = await readAfterNavigation();
+    }
+  } catch (error) {
+    if ((await chrome.tabs.get(tab.id).catch(() => undefined))?.id !== tab.id) throw error;
   }
-  if (view.views.some(v => /\/exam\/challenge\//.test(v.url))) {
-    if (await reuseQuiz(await chrome.tabs.get(tabId))) view = await readAfterNavigation();
-    await pruneTests(tabId);
+  if (!view?.views.some(v => examUrl.test(v.url))) {
+    const frame = await chrome.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => undefined);
+    const host = frame?.url.startsWith('https://') ? new URL(frame.url).hostname : undefined;
+    await chrome.tabs.update(tab.id, { url: tab.url });
+    const owned = await trackedTests();
+    delete owned[tab.id];
+    await chrome.storage.session.set({ backgroundTests: owned });
+    await readAfterNavigation();
+    throw new Error(`Материал не открылся в плеере тестов МЭШ${host ? ` (${host})` : ''}. Вкладка возвращена к карточке.`);
   }
+  if (await reuseQuiz(await chrome.tabs.get(tabId))) view = await readAfterNavigation();
+  await pruneTests(tabId);
   return view;
 }
 
