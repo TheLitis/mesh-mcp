@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url';
 import { diaryUrl } from '../src/browser.mjs';
 import { ExtensionMesh } from '../src/extension-mesh.mjs';
+import { readToken } from '../src/bridge.mjs';
 
 const serverPath = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
 
@@ -161,15 +162,14 @@ test('расширение Chrome читает и отправляет тест 
   });
   await assert.rejects(mesh.inspect(), /нажмите значок/);
   await cp(fileURLToPath(new URL('../extension/', import.meta.url)), extension, { recursive: true });
+  await writeFile(join(extension, 'connection.json'), JSON.stringify({ token: await readToken(), autoConnect: true }));
   for (const file of ['manifest.json', 'worker.js']) {
     const path = join(extension, file);
     const source = (await readFile(path, 'utf8')).replace('127.0.0.1:48237', '127.0.0.1:' + mesh.listeningPort);
     await writeFile(path, source + (file === 'worker.js' ? `
-globalThis.connectFixture = async tab => {
+globalThis.selectFixture = tab => {
   tabId = tab.id;
   diaryTabId = tab.id;
-  await chrome.storage.local.set({ enabled: true });
-  await enableReconnect();
 };
 globalThis.reconnectFixture = restoreReconnect;
 globalThis.restoreWorkspaceFixture = async () => {
@@ -236,15 +236,18 @@ globalThis.countSnapshotsFixture = () => {
   const diary = context.pages()[0];
   await diary.goto(new URL('/diary/schedules', diaryUrl).href);
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-  await worker.evaluate(async url => {
+  const manualConnect = await worker.evaluate(async url => {
     const [tab] = await chrome.tabs.query({ url });
-    await globalThis.connectFixture(tab);
     for (let i = 0; i < 50; i++) {
-      if (await chrome.action.getBadgeText({}) === 'ON') return;
+      if (await chrome.action.getBadgeText({}) === 'ON') {
+        globalThis.selectFixture(tab);
+        return (await chrome.storage.local.get('enabled')).enabled;
+      }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error('Расширение не подключилось к MCP');
   }, diary.url());
+  assert.equal(manualConnect, undefined);
   const personal = await context.newPage();
   await personal.goto('about:blank#personal');
   await personal.bringToFront();

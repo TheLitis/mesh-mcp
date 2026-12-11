@@ -1,4 +1,4 @@
-param([switch] $Remove)
+param([switch] $Remove, [string] $NodePath)
 
 $ErrorActionPreference = 'Stop'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -8,7 +8,7 @@ if ($Remove) {
     return
 }
 
-$node = (Get-Command node.exe).Source
+$node = if ($NodePath) { (Resolve-Path -LiteralPath $NodePath).Path } else { (Get-Command node.exe).Source }
 $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
 $launcher = Join-Path $PSScriptRoot 'start-bridge.vbs'
 if (-not (Test-Path -LiteralPath $wscript) -or -not (Test-Path -LiteralPath $launcher)) {

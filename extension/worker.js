@@ -612,13 +612,17 @@ async function dispatch({ method, args }) {
   throw new Error('Неизвестная операция MCP.');
 }
 
+async function connectionSettings() {
+  const response = await fetch(chrome.runtime.getURL('connection.json'));
+  return response.json();
+}
+
 async function connect() {
   if (socket || connecting) return;
   connecting = true;
   let token;
   try {
-    const response = await fetch(chrome.runtime.getURL('connection.json'));
-    ({ token } = await response.json());
+    ({ token } = await connectionSettings());
   } finally {
     connecting = false;
   }
@@ -670,7 +674,8 @@ async function enableReconnect() {
 
 async function restoreReconnect() {
   const { enabled } = await chrome.storage.local.get('enabled');
-  if (enabled) await enableReconnect();
+  const autoConnect = enabled ?? ((await connectionSettings()).autoConnect === true);
+  if (autoConnect) await enableReconnect();
 }
 
 chrome.runtime.onStartup.addListener(() => { void restoreReconnect().catch(() => {}); });
