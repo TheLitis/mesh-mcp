@@ -56,7 +56,7 @@ test('читает нарисованные варианты и сохраняе
       contentType: 'text/html; charset=utf-8',
       body: path.endsWith('/1') ? `
         <main><p>ЗАДАНИЕ 1</p><p>Выберите один из нескольких вариантов</p>
-        <label><input type="radio" aria-label="Ответ без названия"><img aria-hidden="true" src="/figure.svg" width="70" height="50"></label>
+        <label><input type="radio" style="opacity:0" aria-label="Ответ без названия"><img aria-hidden="true" src="/figure.svg" width="70" height="50"></label>
         </main>` : `
         <main><p>ЗАДАНИЕ 2</p><p>Заполните пропуски подходящими по смыслу элементами</p>
         <div class="draggable" style="cursor: grab; width: 100px">Слово</div>
@@ -71,6 +71,10 @@ test('читает нарисованные варианты и сохраняе
   const visual = await run('read', { snapshotId: 'visual', includeImages: true });
   assert.deepEqual(visual.mediaUrls, ['https://uchebnik.mos.ru/figure.svg']);
   assert.equal(visual.images.length, 1);
+  const radio = visual.controls.findIndex(control => control.kind === 'radio');
+  assert.notEqual(radio, -1);
+  await run('answer', { snapshotId: 'visual', index: radio });
+  assert.equal(await page.locator('input').isChecked(), true);
   await page.goto('https://uchebnik.mos.ru/exam/challenge/2');
   await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
   const matching = await run('read', { snapshotId: 'matching' });

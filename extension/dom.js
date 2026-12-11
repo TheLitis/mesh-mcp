@@ -1,12 +1,13 @@
 // This function runs in Chrome's isolated extension world.
 export async function meshDom(method, args) {
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
-  const painted = element => {
+  const laidOut = element => {
     const style = getComputedStyle(element);
     return element.getClientRects().length > 0 && style.visibility === 'visible' &&
-      Number(style.opacity) > 0 && !element.closest('[inert]');
+      !element.closest('[inert]');
   };
-  const visible = element => painted(element) && !element.closest('[aria-hidden=true]');
+  const painted = element => laidOut(element) && Number(getComputedStyle(element).opacity) > 0;
+  const visible = element => laidOut(element) && !element.closest('[aria-hidden=true]');
   const selector = 'a[href],button,summary,input,textarea,select,label:has(input),[role=button],' +
     '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[role=combobox],[aria-haspopup=listbox],' +
     '[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],' +
