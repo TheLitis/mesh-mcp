@@ -31,6 +31,13 @@ async function workspace() {
   return workWindowId === undefined ? undefined : chrome.windows.get(workWindowId).catch(() => undefined);
 }
 
+async function minimizeWorkspace() {
+  const current = await workspace();
+  if (current && current.state !== 'minimized') {
+    await chrome.windows.update(current.id, { state: 'minimized' });
+  }
+}
+
 async function trackedTests() {
   const { ownedTests = {} } = await chrome.storage.session.get('ownedTests');
   return ownedTests;
@@ -143,7 +150,8 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
   }
   snapshot = { tabId, url: tab.url, snapshotId, controls };
   const search = query.trim().toLocaleLowerCase('ru');
-  const assessment = describeAssessment(assessmentTexts, controls, {
+  const isDiary = new URL(tab.url).pathname.startsWith('/diary/');
+  const assessment = !isDiary && describeAssessment(assessmentTexts, controls, {
     screenshot: screenshotCaptured,
     media: controls.some(control => control.mediaUrls?.length),
   });
@@ -186,15 +194,21 @@ async function section(name, options) {
     const current = name === 'Расписание'
       ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
       : sectionUrl === routes[name];
-    if (!current) await chrome.tabs.update(tabId, { url: routes[name] });
+    if (!current) {
+      await minimizeWorkspace();
+      await chrome.tabs.update(tabId, { url: routes[name] });
+    }
   } else {
     if (window) {
+      await minimizeWorkspace();
       tabId = (await chrome.tabs.create({ windowId: window.id, url: routes[name], active: false })).id;
     } else {
-      const created = await chrome.windows.create({ url: routes[name], focused: false, state: 'minimized' });
+      const created = await chrome.windows.create({ url: 'about:blank', focused: false, state: 'minimized' });
       workWindowId = created.id;
       tabId = created.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: created.id }))[0]?.id;
       if (tabId === undefined) throw new Error('Chrome не создал рабочую вкладку МЭШ.');
+      await minimizeWorkspace();
+      await chrome.tabs.update(tabId, { url: routes[name] });
     }
     diaryTabId = tabId;
     await chrome.storage.session.set({ workWindowId, managedDiaryTabId: diaryTabId });
@@ -228,7 +242,7 @@ async function act(method, args) {
     throw new Error('Откройте карточку через mesh_homework, чтобы запуск теста остался в рабочем окне.');
   }
   const previousWindow = nativeLaunch ? (await chrome.windows.getAll()).find(window => window.focused) : undefined;
-  const keepFocus = previousWindow && previousWindow.id !== workWindowId;
+  const keepFocus = nativeLaunch && previousWindow?.id !== workWindowId;
   let restored = Promise.resolve();
   const keepWorkspaceBackground = () => {
     restored = restored.then(async () => {
@@ -236,7 +250,7 @@ async function act(method, args) {
       if (current && current.state !== 'minimized') {
         await chrome.windows.update(workWindowId, { state: 'minimized' }).catch(() => {});
       }
-      if (current?.focused) {
+      if (current?.focused && previousWindow) {
         await chrome.windows.update(previousWindow.id, { focused: true }).catch(() => {});
       }
     });
