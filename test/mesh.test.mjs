@@ -20,7 +20,7 @@ const screens = {
   '/task': '<main><h1>Физика</h1><a href="/quiz" target="_blank">Перейти</a></main>',
   '/quiz': `<main>
     <h1>Тренировочный тест по физике</h1>
-    <form action="/result" onsubmit="return document.querySelector('#inductance').checked && document.querySelector('#capacitance').checked && document.querySelector('#unit').value === 'Гц'">
+    <form action="/result" onsubmit="return document.querySelector('#inductance').checked && document.querySelector('#capacitance').checked && document.querySelector('#unit').value === 'Гц' && document.querySelector('#type').value === 'frequency'">
       <section id="first">
         <fieldset><legend>Какие параметры определяют период LC-контура?</legend>
           <label><input id="inductance" type="checkbox">Индуктивность</label>
@@ -32,6 +32,13 @@ const screens = {
       <section id="second" hidden>
         <h2>В каких единицах измеряется частота?</h2>
         <label>Единица частоты <input id="unit" placeholder="Единица частоты"></label>
+        <label for="type">Величина</label>
+        <select id="type">
+          <option value="" disabled selected>Выберите величину</option>
+          <option value="unavailable" hidden>Частота</option>
+          <option value="frequency">Частота</option>
+          <option value="period">Период</option>
+        </select>
         <button type="button" onclick="document.querySelector('dialog').showModal()">Завершить тест</button>
       </section>
       <dialog><p>Завершить тестирование?</p><button>Подтвердить</button></dialog>
@@ -99,6 +106,15 @@ test('полный цикл по MCP в открытом Chrome и сохран�
   view = await call('read');
   assert.match(view.views[0].accessibility, /В каких единицах измеряется частота/);
   view = await act('answer', view, 'Единица частоты', 'text', 'Гц');
+  const dropdownId = control(view, 'Величина', 'select');
+  assert.deepEqual(view.controls.find(item => item.id === dropdownId).options, [
+    { label: 'Частота', selected: false }, { label: 'Период', selected: false },
+  ]);
+  await assert.rejects(act('answer', view, 'Величина', 'select', 'Выберите величину'), /доступный вариант/);
+  view = await act('answer', view, 'Величина', 'select', 'Частота');
+  assert.deepEqual(view.controls.find(item => item.label === 'Величина').options, [
+    { label: 'Частота', selected: true }, { label: 'Период', selected: false },
+  ]);
   await assert.rejects(act('open_element', view, 'Завершить тест'), /отдельные инструменты/);
   view = await act('finish', view, 'Завершить тест');
   assert.deepEqual(view.views[0].scoreCandidates, []);

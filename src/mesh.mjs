@@ -41,8 +41,8 @@ function collectControls(elements) {
     if (['password', 'hidden', 'file'].includes(kind)) return [];
     const labelled = element.getAttribute('aria-labelledby')?.split(/\s+/)
       .map(id => document.getElementById(id)?.innerText).filter(Boolean).join(' ');
-    const label = (element.getAttribute('aria-label') || labelled || element.innerText ||
-      Array.from(input?.labels || [], item => item.innerText).join(' ') ||
+    const formLabel = Array.from((input || element).labels || [], item => item.innerText).join(' ');
+    const label = (element.getAttribute('aria-label') || labelled || formLabel || element.innerText ||
       element.getAttribute('placeholder') || element.getAttribute('title') ||
       (kind === 'submit' ? element.value : '') || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     const selected = element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected') ??
@@ -50,11 +50,16 @@ function collectControls(elements) {
     const anchor = element.closest('a[href]');
     const href = anchor?.href;
     const editable = ['text', 'number', 'search', 'textarea'].includes(kind) || element.isContentEditable;
+    const options = element instanceof HTMLSelectElement ? Array.from(element.options).flatMap((option, index) => {
+      if (option.disabled || option.hidden || option.closest('optgroup')?.disabled) return [];
+      return [{ label: option.label, selected: option.selected, index }];
+    }) : undefined;
     return [{
       selector: selector(element), kind, label, href, opensTab: anchor?.target === '_blank',
       selected: selected === true || selected === 'true',
       editable, disabled: element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true',
       dialog: Boolean(element.closest('dialog, [role=dialog], [role=alertdialog]')),
+      options,
     }];
   });
 }
@@ -168,7 +173,7 @@ export class Mesh {
       });
       const elements = await frame.locator(actionSelector).evaluateAll(collectControls);
       for (const item of elements) {
-        if (!item.label && !item.editable && !answerRoles.includes(item.kind)) continue;
+        if (!item.label && !item.editable && !item.options && !answerRoles.includes(item.kind)) continue;
         entries.push({ ...item, frame, frameUrl: frame.url() });
       }
       if (includeImages) {
@@ -194,6 +199,7 @@ export class Mesh {
         id: start + offset + 1, label: entry.label, kind: entry.kind,
         ...(entry.selected && { selected: true }),
         ...(entry.editable && { editable: true }),
+        ...(entry.options && { options: entry.options.map(({ label, selected }) => ({ label, selected })) }),
         ...(entry.disabled && { disabled: true }),
         ...(entry.dialog && { dialog: true }),
       })),
@@ -222,7 +228,7 @@ export class Mesh {
 
   async activate(snapshotId, id, finishing = false) {
     const { current, locator } = await this.target(snapshotId, id);
-    if (current.editable || answerRoles.includes(current.kind) ||
+    if (current.editable || current.options || answerRoles.includes(current.kind) ||
         (finishing ? !submission.test(current.label) : submission.test(current.label))) {
       throw new Error(finishing ? 'Выберите видимую кнопку завершения или подтверждения.' :
         'Для ответов и завершения используйте отдельные инструменты.');
@@ -233,7 +239,12 @@ export class Mesh {
   async answer(snapshotId, id, value) {
     const { current, locator } = await this.target(snapshotId, id);
     if (typeof value === 'string') {
-      if (current.kind === 'select') return this.mutate(() => locator.selectOption({ label: value }));
+      if (current.options) {
+        const matches = current.options.filter(option => option.label === value);
+        if (matches.length !== 1) throw new Error('Выберите однозначный доступный вариант из списка.');
+        if (matches[0].selected) return this.inspect();
+        return this.mutate(() => locator.selectOption({ index: matches[0].index }));
+      }
       if (!current.editable) throw new Error('Выберите поле, в которое можно ввести текст.');
       return this.mutate(() => locator.fill(value));
     }
@@ -241,7 +252,7 @@ export class Mesh {
       if (current.selected === value) return this.inspect();
       return this.mutate(() => locator.click());
     }
-    if (value !== undefined || current.editable || submission.test(current.label) || current.href) {
+    if (value !== undefined || current.editable || current.options || submission.test(current.label) || current.href) {
       throw new Error('Передайте текст для поля или выберите видимый вариант ответа.');
     }
     if (current.selected) return this.inspect();
