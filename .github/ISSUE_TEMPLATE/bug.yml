@@ -1,0 +1,24 @@
+name: Ошибка МЭШ MCP
+description: Что не работает при установке, в Дневнике или в тесте
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Версии МЭШ MCP, Chrome и клиента
+      placeholder: МЭШ MCP 0.7.2, Chrome 144, Codex или Claude Code
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Шаги для воспроизведения
+      description: Укажите действие и формат задания. Используйте обезличенный пример.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Ожидаемое и фактическое поведение
+      description: Приложите текст ошибки без ключей, имён и адресов попыток.
+    validations:
+      required: true
