@@ -9,7 +9,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.4.1' }, {
+const server = new McpServer({ name: 'mesh', version: '0.5.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
@@ -90,7 +90,7 @@ register('mesh_answer_question', 'Заполнить и сохранить од�
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
   'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id, true));
-register('mesh_close', 'Отключиться от Chrome или закрыть отдельное окно MCP.',
+register('mesh_close', 'Завершить подключение клиента к МЭШ MCP.',
   {}, async () => {
     await mesh.close();
     return { status: 'closed' };

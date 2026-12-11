@@ -182,12 +182,26 @@ globalThis.reconnectFixture = restoreReconnect;
     '/task': '<main><h1>Физика</h1><a href="/quiz">Перейти</a></main>',
     '/quiz': screens['/quiz'].replace('this.hidden = true;', "this.textContent = 'Изменить ответ';")
       .replace('Следующий вопрос', 'Далее'),
-    '/diary/task': '<main><button onclick="window.open(\'about:blank\',\'_blank\')">Перейти</button></main>',
+    '/diary/task-get': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=555\',\'_blank\').focus()">Перейти</button></main>',
+    '/diary/task-form': `<main><button onclick="window.open('', 'fixture'); document.querySelector('form').submit()">Перейти</button>
+      <form hidden method="post" target="fixture" action="/api/launcher/v1/launch?fixture=556">
+      <input name="fixture" value="556"></form></main>`,
     '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
     '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Приступить</button></main>',
   };
   await context.route(new URL(diaryUrl).origin + '/**', async route => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/launcher/v1/launch') {
+      const fixture = url.searchParams.get('fixture');
+      if (fixture === '555' && route.request().method() === 'GET' ||
+          fixture === '556' && route.request().postData() === 'fixture=556') {
+        const path = '/exam/challenge/' + fixture;
+        return route.fulfill({ contentType: 'text/html; charset=utf-8',
+          body: '<script>history.replaceState(null, "", ' + JSON.stringify(path) + ')</script>' + routes[path] });
+      }
+      return route.fulfill({ status: 400 });
+    }
     if (path === '/quiz') await new Promise(resolve => setTimeout(resolve, 125));
     const body = routes[path];
     await route.fulfill({ status: body ? 200 : 404, contentType: 'text/html; charset=utf-8', body });
@@ -297,33 +311,29 @@ globalThis.reconnectFixture = restoreReconnect;
 
   // Give Playwright time to attach its fixture routes before the first navigation in a new tab.
   await worker.evaluate(() => {
-    const create = chrome.windows.create.bind(chrome.windows);
-    chrome.windows.create = options => create({ ...options, url: 'about:blank' });
+    const create = chrome.tabs.create.bind(chrome.tabs);
+    chrome.tabs.create = options => create({ ...options, url: 'about:blank' });
   });
-  const created = context.waitForEvent('page');
-  const openingWorkspace = mesh.section('Расписание');
-  const workPage = await created;
-  await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
-  assert.match((await openingWorkspace).views[0].accessibility, /Пятница, 11 декабря/);
   const windowsState = () => worker.evaluate(async () => (await chrome.windows.getAll({ populate: true }))
     .map(window => ({ id: window.id, state: window.state, focused: window.focused,
       activeId: window.tabs.find(tab => tab.active)?.id })));
   assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
-  const openPopup = async path => {
-    await mesh.section('Расписание');
-    await workPage.goto(new URL('/diary/task', diaryUrl).href);
+  const openPopup = async (card, path) => {
+    const created = context.waitForEvent('page');
+    const openingDiary = mesh.section('Расписание');
+    const workPage = await created;
+    await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
+    assert.match((await openingDiary).views[0].accessibility, /Пятница, 11 декабря/);
+    await workPage.goto(new URL(card, diaryUrl).href);
     const task = await mesh.inspect();
     const beforePopup = await windowsState();
+    const tabsBefore = context.pages().length;
     await worker.evaluate(() => {
       globalThis.popupFocusFixture = [];
       globalThis.recordPopupFocusFixture = id => globalThis.popupFocusFixture.push(id);
       chrome.windows.onFocusChanged.addListener(globalThis.recordPopupFocusFixture);
     });
-    const popup = context.waitForEvent('page');
-    const launch = act('open', task, 'Перейти');
-    const page = await popup;
-    await page.goto(new URL(path, diaryUrl).href);
-    const screen = await launch;
+    const screen = await act('open', task, 'Перейти');
     assert.ok(screen.views[0].url.endsWith(path));
     const after = await windowsState();
     const focusEvents = await worker.evaluate(() => {
@@ -331,17 +341,18 @@ globalThis.reconnectFixture = restoreReconnect;
       return globalThis.popupFocusFixture;
     });
     assert.equal(after.find(window => window.focused)?.activeId, personalId, JSON.stringify({ beforePopup, after }));
-    const managed = after.find(window => !window.focused);
-    assert.equal(managed?.state, 'minimized');
-    assert.ok(!focusEvents.includes(managed.id), 'Рабочее окно получило фокус при открытии теста');
-    return page;
+    assert.equal(after.length, beforePopup.length);
+    assert.ok(context.pages().length <= tabsBefore);
+    assert.ok(focusEvents.every(id => id === beforePopup.find(window => window.focused)?.id));
+    return workPage;
   };
-  const completed = await openPopup('/exam/challenge/555');
-  const unfinished = await openPopup('/exam/challenge/556');
-  assert.equal(completed.isClosed(), true);
+  const completed = await openPopup('/diary/task-get', '/exam/challenge/555');
+  assert.ok((await mesh.inspect()).views[0].scoreCandidates.includes('3 из 3 баллов'));
+  const unfinished = await openPopup('/diary/task-form', '/exam/challenge/556');
+  if (!completed.isClosed()) await completed.waitForEvent('close', { timeout: 1500 });
   assert.equal(unfinished.isClosed(), false);
-  const duplicate = await openPopup('/exam/challenge/556');
-  assert.equal(duplicate.isClosed(), true);
+  const duplicate = await openPopup('/diary/task-form', '/exam/challenge/556');
+  if (!duplicate.isClosed()) await duplicate.waitForEvent('close', { timeout: 1500 });
   assert.equal(unfinished.isClosed(), false);
   assert.equal(personal.isClosed(), false);
 });

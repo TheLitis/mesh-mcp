@@ -1,0 +1,146 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+
+const config = new URL('../extension/connection.json', import.meta.url);
+const manifestFile = new URL('../extension/manifest.json', import.meta.url);
+export const bridgePort = 48237;
+
+export async function initializeExtension() {
+  try {
+    await writeFile(config, JSON.stringify({ token: randomBytes(32).toString('hex') }) + '\n',
+      { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+}
+
+export async function readToken() {
+  await initializeExtension();
+  const { token } = JSON.parse(await readFile(config, 'utf8'));
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Некорректный ключ подключения расширения МЭШ.');
+  return token;
+}
+
+function respond(response, status, value) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(value));
+}
+
+export async function startBridge(port = bridgePort) {
+  const token = await readToken();
+  const authorized = value => typeof value === 'string' && value.length === token.length &&
+    Buffer.byteLength(value) === token.length && timingSafeEqual(Buffer.from(value), Buffer.from(token));
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+  const extensionId = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex')
+    .slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
+  let browser;
+  let pending;
+  const server = createServer(async (request, response) => {
+    if (request.headers.origin || !authorized(request.headers.authorization?.replace(/^Bearer /, ''))) {
+      respond(response, 403, { error: 'Доступ к локальному МЭШ MCP запрещён.' });
+      return;
+    }
+    if (request.method === 'GET' && request.url === '/status') {
+      respond(response, 200, { protocol: 1, browserConnected: Boolean(browser) });
+      return;
+    }
+    if (request.method !== 'POST' || request.url !== '/call') {
+      respond(response, 404, { error: 'Неизвестный маршрут МЭШ MCP.' });
+      return;
+    }
+    try {
+      let raw = '';
+      request.setEncoding('utf8');
+      for await (const chunk of request) {
+        raw += chunk;
+        if (raw.length > 256000) {
+          respond(response, 413, { error: 'Слишком большой запрос к МЭШ MCP.' });
+          return;
+        }
+      }
+      const { method, args, waitMs } = JSON.parse(raw);
+      if (!browser && Number.isInteger(waitMs) && waitMs > 0) {
+        try {
+          await once(server, 'mesh-connected', { signal: AbortSignal.timeout(Math.min(waitMs, 34000)) });
+        } catch (error) {
+          if (error.name !== 'AbortError') throw error;
+        }
+      }
+      if (!browser) {
+        respond(response, 503, { error: 'Chrome не подключился. Откройте Chrome и один раз нажмите значок «МЭШ MCP».' });
+        return;
+      }
+      if (pending) {
+        respond(response, 409, { error: 'Расширение выполняет предыдущий запрос. Повторите вызов после его завершения.' });
+        return;
+      }
+      const id = randomUUID();
+      const timer = setTimeout(() => {
+        pending = undefined;
+        respond(response, 504, { error: 'Chrome не ответил вовремя. Прочитайте экран перед повтором действия.' });
+        browser?.terminate();
+      }, 25000);
+      pending = { id, response, timer };
+      browser.send(JSON.stringify({ id, method, args }), error => { if (error) browser?.terminate(); });
+    } catch (error) {
+      respond(response, 400, { error: error.message });
+    }
+  });
+  const connections = new WebSocketServer({
+    server, path: '/mesh', maxPayload: 8 * 1024 * 1024,
+    verifyClient: ({ origin }) => origin === 'chrome-extension://' + extensionId,
+  });
+  connections.on('connection', socket => {
+    const deadline = setTimeout(() => socket.terminate(), 3000);
+    socket.on('error', () => socket.terminate());
+    socket.once('close', () => {
+      clearTimeout(deadline);
+      if (browser !== socket) return;
+      browser = undefined;
+      if (pending) {
+        clearTimeout(pending.timer);
+        respond(pending.response, 503, { error: 'Расширение МЭШ отключилось. Прочитайте экран перед повтором.' });
+        pending = undefined;
+      }
+    });
+    socket.on('message', data => {
+      let frame;
+      try { frame = JSON.parse(data); } catch { socket.terminate(); return; }
+      if (!frame || typeof frame !== 'object') { socket.terminate(); return; }
+      if (browser !== socket) {
+        if (browser || !authorized(frame.token)) { socket.terminate(); return; }
+        clearTimeout(deadline);
+        browser = socket;
+        socket.send('{"connected":true}');
+        server.emit('mesh-connected');
+        return;
+      }
+      if (frame.ping) { socket.send('{"pong":true}'); return; }
+      if (!pending || frame.id !== pending.id) return;
+      clearTimeout(pending.timer);
+      const response = pending.response;
+      pending = undefined;
+      if (typeof frame.error === 'string') respond(response, 422, { error: frame.error });
+      else respond(response, 200, { result: frame.result });
+    });
+  });
+  connections.on('error', () => {});
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  return {
+    port: server.address().port,
+    async close() {
+      for (const socket of connections.clients) socket.terminate();
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await startBridge();
+}

@@ -1,5 +1,6 @@
 import { meshDom } from './dom.js';
 import { describeAssessment } from './assessment.js';
+import { launchInPlace } from './launch.js';
 
 const endpoint = 'ws://127.0.0.1:48237/mesh';
 const reconnectAlarm = 'mesh-mcp-reconnect';
@@ -18,36 +19,22 @@ let socket;
 let connecting = false;
 let tabId;
 let diaryTabId;
-let workWindowId;
 let snapshot;
 let busy = false;
 let badgeTimer;
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function workspace() {
-  if (workWindowId === undefined) ({ workWindowId, managedDiaryTabId: diaryTabId } =
-    await chrome.storage.session.get(['workWindowId', 'managedDiaryTabId']));
-  return workWindowId === undefined ? undefined : chrome.windows.get(workWindowId).catch(() => undefined);
-}
-
-async function minimizeWorkspace() {
-  const current = await workspace();
-  if (current && current.state !== 'minimized') {
-    await chrome.windows.update(current.id, { state: 'minimized' });
-  }
-}
-
 async function trackedTests() {
-  const { ownedTests = {} } = await chrome.storage.session.get('ownedTests');
-  return ownedTests;
+  const { backgroundTests = {} } = await chrome.storage.session.get('backgroundTests');
+  return backgroundTests;
 }
 
 async function rememberTest(tab, finished = false) {
   const owned = await trackedTests();
   if (finished && !Object.hasOwn(owned, tab.id)) return;
   owned[tab.id] = finished || owned[tab.id] === true;
-  await chrome.storage.session.set({ ownedTests: owned });
+  await chrome.storage.session.set({ backgroundTests: owned });
 }
 
 async function pruneTests(keep) {
@@ -55,23 +42,24 @@ async function pruneTests(keep) {
   for (const [id, finished] of Object.entries(owned)) {
     if (Number(id) === keep) continue;
     const tab = await chrome.tabs.get(Number(id)).catch(() => undefined);
-    if (!tab || tab.windowId !== workWindowId) delete owned[id];
-    else if (finished) {
+    if (!tab) delete owned[id];
+    else if (finished && !tab.active) {
       await chrome.tabs.remove(tab.id).catch(() => {});
       delete owned[id];
     }
   }
-  await chrome.storage.session.set({ ownedTests: owned });
+  await chrome.storage.session.set({ backgroundTests: owned });
 }
 
 async function reuseQuiz(launched) {
   const owned = await trackedTests();
-  const existing = (await chrome.tabs.query({ windowId: workWindowId }))
-    .find(tab => tab.id !== launched.id && Object.hasOwn(owned, tab.id) && tab.url === launched.url);
+  const tabs = await Promise.all(Object.keys(owned).filter(id => Number(id) !== launched.id)
+    .map(id => chrome.tabs.get(Number(id)).catch(() => undefined)));
+  const existing = tabs.find(tab => tab?.url === launched.url);
   if (!existing) return false;
   await chrome.tabs.remove(launched.id).catch(() => {});
   delete owned[launched.id];
-  await chrome.storage.session.set({ ownedTests: owned });
+  await chrome.storage.session.set({ backgroundTests: owned });
   tabId = existing.id;
   return true;
 }
@@ -169,7 +157,7 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
         .split('\n').filter(line => line.trim() && line !== 'Ваш ответ отправлен').join('\n');
     }
   }
-  if (tab.windowId === workWindowId && /\/exam\/challenge\//.test(tab.url) &&
+  if (/\/exam\/challenge\//.test(tab.url) &&
       assessmentTexts.some(body => /^Тест пройден\s*$/imu.test(body ?? ''))) {
     await rememberTest(tab, true);
   }
@@ -185,33 +173,21 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
 
 async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
-  const window = await workspace();
+  if (diaryTabId === undefined) ({ backgroundDiaryTabId: diaryTabId } =
+    await chrome.storage.session.get('backgroundDiaryTabId'));
   const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  if (window && diary?.windowId === window.id && /^https:\/\/school\.mos\.ru\/diary\//i.test(diary.url ?? '')) {
+  if (diary && !diary.active && /^https:\/\/school\.mos\.ru\/diary\//i.test(diary.url ?? '')) {
     tabId = diary.id;
     const url = new URL(diary.url);
     const sectionUrl = url.origin + url.pathname;
     const current = name === 'Расписание'
       ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
       : sectionUrl === routes[name];
-    if (!current) {
-      await minimizeWorkspace();
-      await chrome.tabs.update(tabId, { url: routes[name] });
-    }
+    if (!current) await chrome.tabs.update(tabId, { url: routes[name] });
   } else {
-    if (window) {
-      await minimizeWorkspace();
-      tabId = (await chrome.tabs.create({ windowId: window.id, url: routes[name], active: false })).id;
-    } else {
-      const created = await chrome.windows.create({ url: 'about:blank', focused: false, state: 'minimized' });
-      workWindowId = created.id;
-      tabId = created.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: created.id }))[0]?.id;
-      if (tabId === undefined) throw new Error('Chrome не создал рабочую вкладку МЭШ.');
-      await minimizeWorkspace();
-      await chrome.tabs.update(tabId, { url: routes[name] });
-    }
+    tabId = (await chrome.tabs.create({ url: routes[name], active: false })).id;
     diaryTabId = tabId;
-    await chrome.storage.session.set({ workWindowId, managedDiaryTabId: diaryTabId });
+    await chrome.storage.session.set({ backgroundDiaryTabId: diaryTabId });
   }
   return readAfterNavigation(options);
 }
@@ -221,6 +197,41 @@ async function readAfterNavigation(options) {
   for (let i = 0; view.status === 'page_loading_or_empty' && i < 4; i++) {
     await delay(250);
     view = await read(options);
+  }
+  return view;
+}
+
+async function openDiaryTest(tab, item, args) {
+  if (tab.active || tab.id !== diaryTabId) {
+    throw new Error('Откройте карточку через mesh_homework, чтобы тест запустился в фоновой вкладке.');
+  }
+  const marker = crypto.randomUUID();
+  await runDom(item.documentId, 'markLaunch', { snapshotId: args.snapshotId, index: item.index, marker });
+  let launch;
+  try {
+    [launch] = await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [item.documentId] }, world: 'MAIN', func: launchInPlace, args: [marker],
+    });
+  } catch (error) {
+    const current = await chrome.tabs.get(tab.id);
+    if (!current.pendingUrl && current.url === tab.url) throw error;
+  }
+  if (launch?.result?.url) await chrome.tabs.update(tab.id, { url: launch.result.url });
+  if (!launch?.result?.url && !launch?.result?.submitted) {
+    const current = await chrome.tabs.get(tab.id);
+    if (!current.pendingUrl && current.url === tab.url) {
+      throw new Error('Переход из карточки не распознан. Всплывающее окно не открывалось.');
+    }
+  }
+  await rememberTest(tab);
+  let view = await readAfterNavigation();
+  for (let i = 0; i < 12 && !view.views.some(v => /\/exam\/challenge\//.test(v.url)); i++) {
+    await delay(200);
+    view = await readAfterNavigation();
+  }
+  if (view.views.some(v => /\/exam\/challenge\//.test(v.url))) {
+    if (await reuseQuiz(await chrome.tabs.get(tabId))) view = await readAfterNavigation();
+    await pruneTests(tabId);
   }
   return view;
 }
@@ -236,74 +247,18 @@ async function act(method, args) {
       (!pair || !item.matching || !pair.matching || pair.documentId !== item.documentId || pair.id === item.id)) {
     throw new Error('Выберите два видимых элемента задания на соответствие.');
   }
-  const nativeLaunch = method === 'open' && item.kind === 'button' && item.label === 'Перейти' &&
+  const diaryLaunch = method === 'open' && item.kind === 'button' && item.label === 'Перейти' &&
     /^https:\/\/school\.mos\.ru\/diary\//i.test(tab.url);
-  if (nativeLaunch && tab.windowId !== (await workspace())?.id) {
-    throw new Error('Откройте карточку через mesh_homework, чтобы запуск теста остался в рабочем окне.');
-  }
-  const previousWindow = nativeLaunch ? (await chrome.windows.getAll()).find(window => window.focused) : undefined;
-  const keepFocus = nativeLaunch && previousWindow?.id !== workWindowId;
-  let restored = Promise.resolve();
-  const keepWorkspaceBackground = () => {
-    restored = restored.then(async () => {
-      const current = await chrome.windows.get(workWindowId).catch(() => undefined);
-      if (current && current.state !== 'minimized') {
-        await chrome.windows.update(workWindowId, { state: 'minimized' }).catch(() => {});
-      }
-      if (current?.focused && previousWindow) {
-        await chrome.windows.update(previousWindow.id, { focused: true }).catch(() => {});
-      }
-    });
-    return restored;
-  };
-  const onFocused = id => {
-    if (id === workWindowId) void keepWorkspaceBackground();
-  };
-  if (keepFocus) {
-    chrome.windows.onFocusChanged.addListener(onFocused);
-    await keepWorkspaceBackground();
-  }
   snapshot = undefined;
-  let newTab;
-  const source = tabId;
-  let reportPopup;
-  const popup = new Promise(resolve => { reportPopup = resolve; });
-  const onCreated = details => {
-    if (details.sourceTabId === source) reportPopup(details.tabId);
-  };
-  if (nativeLaunch) chrome.webNavigation.onCreatedNavigationTarget.addListener(onCreated);
-  try {
-    const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
-    if (result.url) {
-      newTab = (await chrome.tabs.create({
-        url: result.url, windowId: tab.windowId, openerTabId: source, active: false,
-      })).id;
-    }
-    if (!newTab && nativeLaunch) newTab = await Promise.race([popup, delay(2700)]);
-    if (newTab) {
-      let opened = await chrome.tabs.get(newTab);
-      if (tab.windowId === workWindowId && opened.windowId !== workWindowId) {
-        opened = await chrome.tabs.move(opened.id, { windowId: workWindowId, index: -1 });
-      }
-      tabId = opened.id;
-      if (tab.windowId === workWindowId) await rememberTest(opened);
-      if (keepFocus) await keepWorkspaceBackground();
-    }
-    if (method === 'finish') await delay(100);
-    let view = await readAfterNavigation();
-    if (newTab && tab.windowId === workWindowId &&
-        view.views.some(v => /\/exam\/challenge\//.test(v.url))) {
-      if (await reuseQuiz(await chrome.tabs.get(tabId))) view = await readAfterNavigation();
-      await pruneTests(tabId);
-    }
-    if (nativeLaunch && !newTab && (await chrome.tabs.get(tabId)).url === tab.url) {
-      view.navigationHint = 'Вкладка теста не открылась. Нажмите «Перейти» в Дневнике и подключите расширение во вкладке теста.';
-    }
-    return view;
-  } finally {
-    if (nativeLaunch) chrome.webNavigation.onCreatedNavigationTarget.removeListener(onCreated);
-    if (keepFocus) chrome.windows.onFocusChanged.removeListener(onFocused);
+  if (diaryLaunch) return openDiaryTest(tab, item, args);
+  const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
+  if (result.url) {
+    const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
+    tabId = opened.id;
+    await rememberTest(opened);
   }
+  if (method === 'finish') await delay(100);
+  return readAfterNavigation();
 }
 
 async function answerQuestion(args) {

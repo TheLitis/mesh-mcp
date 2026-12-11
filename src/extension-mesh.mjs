@@ -1,37 +1,24 @@
-import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
-import { once } from 'node:events';
-import { pathToFileURL } from 'node:url';
-import { WebSocketServer } from 'ws';
+import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bridgePort, initializeExtension, readToken, startBridge } from './bridge.mjs';
 
-const config = new URL('../extension/connection.json', import.meta.url);
-const manifestFile = new URL('../extension/manifest.json', import.meta.url);
-const port = 48237;
-
-export async function initializeExtension() {
-  try {
-    await writeFile(config, JSON.stringify({ token: randomBytes(32).toString('hex') }) + '\n',
-      { flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-  }
-}
+const bridgePath = fileURLToPath(new URL('./bridge.mjs', import.meta.url));
 
 export class ExtensionMesh {
   #port;
   #connectionTimeout;
-  #server;
-  #socket;
-  #pending;
+  #localBridge;
+  #token;
   #queue = Promise.resolve();
 
-  constructor({ port: localPort = port, connectionTimeout = 34000 } = {}) {
-    this.#port = localPort;
+  constructor({ port, connectionTimeout = 34000 } = {}) {
+    this.#port = port;
     this.#connectionTimeout = connectionTimeout;
   }
 
   get listeningPort() {
-    return this.#server?.address().port;
+    return this.#localBridge?.port;
   }
 
   run(action) {
@@ -40,87 +27,51 @@ export class ExtensionMesh {
     return job;
   }
 
-  async #listen() {
-    if (this.#server) return;
-    await initializeExtension();
-    const { token } = JSON.parse(await readFile(config, 'utf8'));
-    if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Некорректный ключ подключения расширения МЭШ.');
-    const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
-    const id = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex')
-      .slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
-    const server = new WebSocketServer({
-      host: '127.0.0.1', port: this.#port, path: '/mesh', maxPayload: 8 * 1024 * 1024,
-      verifyClient: ({ origin }) => origin === 'chrome-extension://' + id,
+  async #fetch(path, options = {}) {
+    const localPort = this.#localBridge?.port ?? bridgePort;
+    return fetch(`http://127.0.0.1:${localPort}${path}`, {
+      ...options, headers: { authorization: 'Bearer ' + this.#token, ...options.headers },
     });
-    server.on('connection', socket => {
-      const deadline = setTimeout(() => socket.terminate(), 3000);
-      socket.on('error', () => socket.terminate());
-      socket.once('close', () => {
-        clearTimeout(deadline);
-        if (this.#socket !== socket) return;
-        this.#socket = undefined;
-        this.#pending?.reject(new Error('Расширение МЭШ отключилось. Проверьте текущий экран перед повтором действия.'));
-      });
-      socket.on('message', data => {
-        let frame;
-        try { frame = JSON.parse(data); } catch { socket.terminate(); return; }
-        if (!frame || typeof frame !== 'object') { socket.terminate(); return; }
-        if (socket !== this.#socket) {
-          if (this.#socket || typeof frame.token !== 'string' || !/^[a-f0-9]{64}$/.test(frame.token) ||
-              !timingSafeEqual(Buffer.from(frame.token), Buffer.from(token))) {
-            socket.terminate();
-            return;
-          }
-          clearTimeout(deadline);
-          this.#socket = socket;
-          socket.send(JSON.stringify({ connected: true }));
-          server.emit('mesh-connected', socket);
-          return;
-        }
-        if (frame.ping) { socket.send('{"pong":true}'); return; }
-        if (!this.#pending || frame.id !== this.#pending.id) return;
-        if (typeof frame.error === 'string') this.#pending.reject(new Error(frame.error));
-        else this.#pending.resolve(frame.result);
-      });
-    });
-    try {
-      await once(server, 'listening');
-    } catch (error) {
-      if (error.code === 'EADDRINUSE') throw new Error('Порт MCP занят. Вызовите mesh_close в другом клиенте.');
-      throw error;
+  }
+
+  async #available() {
+    let response;
+    try { response = await this.#fetch('/status', { signal: AbortSignal.timeout(700) }); }
+    catch { return false; }
+    if (!response.ok || (await response.json()).protocol !== 1) {
+      throw new Error('Порт MCP занят другим процессом или локальный ключ изменился.');
     }
-    this.#server = server;
-    server.on('error', () => {});
+    return true;
+  }
+
+  async #ensureBridge() {
+    this.#token ??= await readToken();
+    if (this.#port !== undefined) {
+      this.#localBridge ??= await startBridge(this.#port);
+      return;
+    }
+    if (await this.#available()) return;
+    const child = spawn(process.execPath, [bridgePath], { detached: true, windowsHide: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+    for (let i = 0; i < 30; i++) {
+      await sleep(100);
+      if (await this.#available()) return;
+    }
+    throw new Error('Локальный процесс МЭШ MCP не запустился.');
   }
 
   async #call(method, args = {}) {
-    await this.#listen();
-    if (!this.#socket && this.#connectionTimeout) {
-      try {
-        await once(this.#server, 'mesh-connected', { signal: AbortSignal.timeout(this.#connectionTimeout) });
-      } catch (error) {
-        if (error.name !== 'AbortError') throw error;
-      }
-    }
-    const socket = this.#socket;
-    if (!socket) {
-      throw new Error('Chrome не подключился. Откройте Chrome и один раз нажмите значок «МЭШ MCP».');
-    }
-    const id = randomUUID();
-    const { promise, resolve, reject } = Promise.withResolvers();
-    this.#pending = { id, resolve, reject };
-    const timeout = setTimeout(() => {
-      reject(new Error('Chrome не ответил вовремя. Прочитайте экран перед повтором действия.'));
-      socket.terminate();
-    }, 25000);
-    try {
-      socket.send(JSON.stringify({ id, method, args }), error => { if (error) reject(error); });
-      const { images = [], ...data } = await promise;
-      return { ...data, images: images.map(image => Buffer.from(image, 'base64')) };
-    } finally {
-      clearTimeout(timeout);
-      this.#pending = undefined;
-    }
+    await this.#ensureBridge();
+    const response = await this.#fetch('/call', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, args, waitMs: this.#connectionTimeout }),
+      signal: AbortSignal.timeout(59750),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error);
+    const { images = [], ...data } = payload.result;
+    return { ...data, images: images.map(image => Buffer.from(image, 'base64')) };
   }
 
   openDiary() { return this.#call('section', { name: 'Расписание' }); }
@@ -135,11 +86,9 @@ export class ExtensionMesh {
   answerQuestion(args) { return this.#call('answerQuestion', args); }
 
   async close() {
-    const server = this.#server;
-    this.#server = undefined;
-    if (!server) return;
-    for (const socket of server.clients) socket.terminate();
-    await new Promise(resolve => server.close(resolve));
+    const bridge = this.#localBridge;
+    this.#localBridge = undefined;
+    await bridge?.close();
   }
 }
 

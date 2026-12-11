@@ -264,6 +264,12 @@ export async function meshDom(method, args) {
   if (current.href && !site.test(current.href)) throw new Error('Ссылка находится за пределами МЭШ.');
   globalThis.meshMcpSnapshot = undefined;
 
+  if (method === 'markLaunch') {
+    if (current.kind !== 'button' || current.label !== 'Перейти') throw new Error('Выберите кнопку «Перейти».');
+    element.setAttribute('data-mesh-launch', args.marker);
+    return {};
+  }
+
   if (method === 'answer') {
     if (args.pairIndex !== undefined) {
       const peer = snapshot.entries[args.pairIndex];
