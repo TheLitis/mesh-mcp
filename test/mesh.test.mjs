@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
 import { diaryUrl } from '../src/browser.mjs';
+import { ExtensionMesh } from '../src/extension-mesh.mjs';
 
 const serverPath = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
 
@@ -56,7 +58,7 @@ function control(view, label, kind) {
 function clientTransport(localData) {
   return new StdioClientTransport({
     command: process.execPath,
-    args: [serverPath],
+    args: [serverPath, '--devtools'],
     env: { ...process.env, LOCALAPPDATA: localData },
   });
 }
@@ -141,4 +143,74 @@ test('сервер принимает MCP initialize и возвращает с�
   const schedule = await client.callTool({ name: 'mesh_schedule', arguments: {} });
   assert.equal(schedule.isError, true);
   assert.match(schedule.content[0].text, /chrome:\/\/inspect\/#remote-debugging/);
+});
+
+test('расширение Chrome читает и отправляет тест через локальное соединение', {
+  skip: !existsSync(chromium.executablePath()) && 'Установите Chromium через playwright install chromium',
+}, async t => {
+  const tmp = await mkdtemp(join(tmpdir(), 'mesh-extension-'));
+  const extension = join(tmp, 'extension');
+  const mesh = new ExtensionMesh({ port: 0 });
+  let context;
+  t.after(async () => {
+    await mesh.close();
+    await context?.close();
+    await rm(tmp, { recursive: true, force: true });
+  });
+  await assert.rejects(mesh.inspect(), /Нажмите значок/);
+  await cp(fileURLToPath(new URL('../extension/', import.meta.url)), extension, { recursive: true });
+  for (const file of ['manifest.json', 'worker.js']) {
+    const path = join(extension, file);
+    const source = (await readFile(path, 'utf8')).replace('127.0.0.1:48237', '127.0.0.1:' + mesh.listeningPort);
+    await writeFile(path, source + (file === 'worker.js' ? '\nglobalThis.connectFixture = connect;\n' : ''));
+  }
+  context = await chromium.launchPersistentContext(join(tmp, 'profile'), {
+    channel: 'chromium', args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+  });
+  const routes = {
+    ...screens,
+    '/task': '<main><h1>Физика</h1><a href="/quiz">Перейти</a></main>',
+  };
+  await context.route(new URL(diaryUrl).origin + '/**', async route => {
+    const body = routes[new URL(route.request().url()).pathname];
+    await route.fulfill({ status: body ? 200 : 404, contentType: 'text/html; charset=utf-8', body });
+  });
+  const diary = context.pages()[0];
+  await diary.goto(new URL('/diary/schedules', diaryUrl).href);
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  await worker.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({ url });
+    await globalThis.connectFixture(tab);
+    for (let i = 0; i < 50; i++) {
+      if (await chrome.action.getBadgeText({}) === 'ON') return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('Расширение не подключилось к MCP');
+  }, diary.url());
+  const act = async (tool, view, label, kind, value) => {
+    const id = control(view, label, kind);
+    try {
+      if (tool === 'answer') return await mesh.answer(view.snapshotId, id, value);
+      return await mesh.activate(view.snapshotId, id, tool === 'finish');
+    } catch (error) {
+      throw new Error(label + ': ' + error.message, { cause: error });
+    }
+  };
+  let view = await mesh.inspect();
+  assert.match(view.views[0].accessibility, /Пятница, 11 декабря/);
+  view = await act('open', view, 'Задания');
+  assert.match(view.views[0].accessibility, /Электромагнитные колебания/);
+  view = await act('open', view, 'Открыть ЦДЗ');
+  view = await act('open', view, 'Перейти');
+  assert.match(view.views[0].accessibility, /параметры определяют период LC-контура/);
+  view = await act('answer', view, 'Индуктивность', 'checkbox', true);
+  view = await act('answer', view, 'Ёмкость', 'checkbox', true);
+  view = await act('open', view, 'Ответить');
+  view = await act('open', view, 'Следующий вопрос');
+  view = await act('answer', view, 'Единица частоты', 'text', 'Гц');
+  view = await act('answer', view, 'Величина', 'select', 'Частота');
+  view = await act('finish', view, 'Завершить тест');
+  view = await act('finish', view, 'Подтвердить');
+  assert.ok(view.views[0].scoreCandidates.includes('3 из 3 баллов'));
+  assert.equal(diary.isClosed(), false);
 });

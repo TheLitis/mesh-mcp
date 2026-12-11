@@ -3,11 +3,13 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { connectChromeExtension, connectExistingChrome, launchBrowser } from './browser.mjs';
 import { Mesh } from './mesh.mjs';
+import { ExtensionMesh } from './extension-mesh.mjs';
 
 const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
-const mesh = new Mesh(launch);
-const server = new McpServer({ name: 'mesh', version: '0.1.0' }, {
+const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
+  ? new Mesh(launch) : new ExtensionMesh();
+const server = new McpServer({ name: 'mesh', version: '0.2.0' }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
@@ -53,9 +55,16 @@ register('mesh_read', 'Прочитать текущую страницу, ка�
 register('mesh_open_element', 'Открыть день, неделю, задание, тест или вопрос по ID видимого элемента.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id));
 register('mesh_answer', 'Выбрать вариант ответа по ID или заполнить видимое поле. ' +
-  'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку.',
-  { ...reference, value: z.union([z.string().max(8000), z.boolean()]).optional() },
-  ({ snapshotId, id, value }) => mesh.answer(snapshotId, id, value));
+  'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку. ' +
+  'В задании на соответствие используйте id источника и targetId элемента назначения из того же снимка.',
+  { ...reference, value: z.union([z.string().max(8000), z.boolean()]).optional(),
+    targetId: z.number().int().positive().optional() },
+  ({ snapshotId, id, value, targetId }) => {
+    if (targetId !== undefined && (!(mesh instanceof ExtensionMesh) || value !== undefined)) {
+      throw new Error('Сопоставление выполняется в режиме расширения. Передайте два ID без value.');
+    }
+    return mesh.answer(snapshotId, id, value, targetId);
+  });
 register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
   'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
   reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id, true));

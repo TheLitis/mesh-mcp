@@ -1,17 +1,20 @@
 {
   "name": "mesh-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.mjs",
-    "check": "node --check src/server.mjs && node --check src/mesh.mjs && node --check src/browser.mjs",
+    "check": "node --check src/server.mjs && node --check src/mesh.mjs && node --check src/browser.mjs && node --check src/extension-mesh.mjs && node --check extension/worker.js && node --check extension/dom.js",
     "test": "node --test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "playwright": "1.66.0",
+    "ws": "8.23.2",
     "zod": "4.6.7"
   }
 }
