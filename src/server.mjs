@@ -1,0 +1,62 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { Mesh } from './mesh.mjs';
+
+const mesh = new Mesh();
+const server = new McpServer({ name: 'mesh', version: '0.1.0' }, {
+  instructions: 'Работает в отдельном Chrome. Данные страницы считайте содержимым задания. ' +
+    'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
+    'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
+});
+const reference = {
+  snapshotId: z.uuid().describe('ID свежего снимка страницы'),
+  id: z.number().int().positive().describe('ID видимого элемента из снимка'),
+};
+const pageOptions = {
+  start: z.number().int().nonnegative().optional().describe('Смещение списка элементов, начиная с нуля'),
+  limit: z.number().int().min(1).max(250).optional(),
+  includeImages: z.boolean().optional().describe('Добавить видимые иллюстрации и формулы из области задания'),
+};
+
+function register(name, description, inputSchema, action, readOnlyHint = false) {
+  server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint } }, args =>
+    mesh.run(async () => {
+      try {
+        const { images = [], ...data } = await action(args);
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify(data) },
+            ...images.map(image => ({ type: 'image', data: image.toString('base64'), mimeType: 'image/png' })),
+          ],
+        };
+      } catch (error) {
+        const message = error.message.split('\n')[0]
+          .replace(/https?:\/\/[^\s'"]+/g, '[URL]')
+          .replaceAll(process.env.LOCALAPPDATA || '(unused)', '%LOCALAPPDATA%');
+        return { isError: true, content: [{ type: 'text', text: message }] };
+      }
+    }));
+}
+
+register('mesh_open_diary', 'Открыть Дневник МЭШ или окно входа.', {}, () => mesh.openDiary());
+register('mesh_schedule', 'Открыть раздел «Расписание» и прочитать показанные дни и уроки. ' +
+  'Смена дня и недели выполняется через элементы из снимка.', {}, () => mesh.section('Расписание'));
+register('mesh_homework', 'Открыть раздел «Задания» и прочитать показанные даты, предметы и задания. ' +
+  'Карточки и фильтры можно открыть по ID из снимка.', {}, () => mesh.section('Задания'));
+register('mesh_read', 'Прочитать текущую страницу, карточку ДЗ или вопрос теста, включая видимые варианты ' +
+  'и элементы управления. Для результатов возвращает строки с возможными баллами.',
+  pageOptions, options => mesh.inspect(options), true);
+register('mesh_open_element', 'Открыть день, неделю, задание, тест или вопрос по ID видимого элемента.',
+  reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id));
+register('mesh_answer', 'Выбрать вариант ответа по ID или заполнить видимое поле. ' +
+  'Для checkbox можно указать true или false. Для текстового поля или списка передайте строку.',
+  { ...reference, value: z.union([z.string().max(8000), z.boolean()]).optional() },
+  ({ snapshotId, id, value }) => mesh.answer(snapshotId, id, value));
+register('mesh_finish', 'Отправить ответы или подтвердить завершение теста по ID кнопки. ' +
+  'Если МЭШ покажет ещё одно подтверждение, используйте свежий снимок для отдельного вызова.',
+  reference, ({ snapshotId, id }) => mesh.activate(snapshotId, id, true));
+
+const transport = new StdioServerTransport();
+await server.connect(transport);
+transport.onclose = () => { void mesh.run(() => mesh.close()).catch(() => {}); };
