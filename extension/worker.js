@@ -189,10 +189,17 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
     }
   }
   if (examUrl.test(tab.url)) {
+    const canResume = controls.some(control => !control.disabled && /^Продолжить прохождение/iu.test(control.label));
+    const isLanding = controls.some(control => !control.disabled && /^(?:Приступить|Перепройти)/iu.test(control.label));
     const finished = assessmentTexts.some(body => /^Тест пройден\s*$/imu.test(body ?? ''));
-    if (finished || (tab.id === diaryTabId && assessment?.progress)) await rememberTest(tab, finished);
-    const knownFinished = finished || (!assessment?.progress && (await trackedTests())[tab.id] === true);
-    await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, knownFinished);
+    const inProgress = canResume || Boolean(assessment?.progress);
+    const owned = await trackedTests();
+    let reusable = owned[tab.id] === true;
+    if ((Object.hasOwn(owned, tab.id) || tab.id === diaryTabId) && (inProgress || isLanding || finished)) {
+      reusable = !inProgress;
+      await rememberTest(tab, reusable);
+    }
+    await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, reusable);
   } else if (diaryUrl.test(tab.url)) {
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }

@@ -189,13 +189,15 @@ globalThis.restoreWorkspaceFixture = async () => {
     '/quiz': screens['/quiz'].replace('this.hidden = true;', "this.textContent = 'Изменить ответ';")
       .replace('Следующий вопрос', 'Далее'),
     '/diary/task-get': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=555\',\'_blank\').focus()">Перейти</button></main>',
+    '/diary/task-fresh': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=557\',\'_blank\')">Перейти</button></main>',
     '/diary/task-material': '<main><button onclick="window.open(\'/api/launcher/v1/launch?fixture=999\',\'_blank\')">Перейти</button></main>',
     '/diary/task-picker': '<main><a href="/diary/task-get" target="_blank">Карточка</a></main>',
     '/diary/task-form': `<main><button onclick="window.open('', 'fixture'); document.querySelector('form').submit()">Перейти</button>
       <form hidden method="post" target="fixture" action="/api/launcher/v1/launch?fixture=556">
       <input name="fixture" value="556"></form></main>`,
     '/exam/challenge/555': '<main><p>Тест пройден</p><p>3 из 3 баллов</p><button>Перепройти</button></main>',
-    '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Приступить</button></main>',
+    '/exam/challenge/556': '<main><p>Цифровое домашнее задание</p><button>Продолжить прохождение: попытка № 1</button></main>',
+    '/exam/challenge/557': '<main><p>Цифровое домашнее задание</p><button>Приступить к прохождению</button></main>',
     '/diary/homeworks/homeworks': `<main><button>Дневник</button><section></section></main>
       <script>document.querySelector('section').innerHTML = '<button>Прошедшие</button>';
         setTimeout(() => { document.querySelector('section').insertAdjacentHTML('beforeend',
@@ -208,7 +210,7 @@ globalThis.restoreWorkspaceFixture = async () => {
       const fixture = url.searchParams.get('fixture');
       if (fixture === '999') return route.fulfill({ contentType: 'text/html; charset=utf-8',
         body: '<script>history.replaceState(null, "", "/viewer/999")</script><button>Материал</button>' });
-      if (fixture === '555' && route.request().method() === 'GET' ||
+      if (['555', '557'].includes(fixture) && route.request().method() === 'GET' ||
           fixture === '556' && route.request().postData() === 'fixture=556') {
         const path = '/exam/challenge/' + fixture;
         return route.fulfill({ contentType: 'text/html; charset=utf-8',
@@ -374,7 +376,10 @@ globalThis.restoreWorkspaceFixture = async () => {
   assert.ok((await mesh.inspect()).views[0].scoreCandidates.includes('3 из 3 баллов'));
   await worker.evaluate(() => globalThis.restoreWorkspaceFixture());
   const previouslyOpened = context.pages().length;
-  const unfinished = await openPopup('/diary/task-form', '/exam/challenge/556', completed);
+  const unopened = await openPopup('/diary/task-fresh', '/exam/challenge/557', completed);
+  assert.equal(unopened, completed);
+  assert.equal(context.pages().length, previouslyOpened);
+  const unfinished = await openPopup('/diary/task-form', '/exam/challenge/556', unopened);
   assert.equal(unfinished, completed);
   assert.equal(context.pages().length, previouslyOpened);
   assert.equal(unfinished.isClosed(), false);
