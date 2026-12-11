@@ -11,6 +11,8 @@ const badges = {
   error: { text: '!', color: '#b91c1c', title: 'Ошибка. Подробности в ответе MCP' },
 };
 const meshUrl = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
+const diaryUrl = /^https:\/\/school\.mos\.ru\/diary\//i;
+const examUrl = /^https:\/\/(?:uchebnik|school)\.mos\.ru\/exam\/challenge\//i;
 const routes = {
   Расписание: 'https://school.mos.ru/diary/schedules',
   Задания: 'https://school.mos.ru/diary/homeworks/homeworks',
@@ -19,6 +21,7 @@ let socket;
 let connecting = false;
 let tabId;
 let diaryTabId;
+let savedWorkspace;
 let snapshot;
 let busy = false;
 let badgeTimer;
@@ -32,9 +35,35 @@ async function trackedTests() {
 
 async function rememberTest(tab, finished = false) {
   const owned = await trackedTests();
-  if (finished && !Object.hasOwn(owned, tab.id)) return;
-  owned[tab.id] = finished || owned[tab.id] === true;
+  if (!Object.hasOwn(owned, tab.id) && tab.id !== diaryTabId && finished) return;
+  if (owned[tab.id] === finished) return;
+  owned[tab.id] = finished;
   await chrome.storage.session.set({ backgroundTests: owned });
+}
+
+async function useWorkspace(id) {
+  diaryTabId = id;
+  await chrome.storage.session.set({ backgroundDiaryTabId: id });
+}
+
+async function restoreWorkspace() {
+  if (diaryTabId !== undefined) return;
+  ({ backgroundDiaryTabId: diaryTabId } = await chrome.storage.session.get('backgroundDiaryTabId'));
+  if (diaryTabId !== undefined) return;
+  const { workspace } = await chrome.storage.local.get('workspace');
+  if (!workspace) return;
+  const frame = await chrome.webNavigation.getFrame({ tabId: workspace.id, frameId: 0 }).catch(() => undefined);
+  if (!frame || frame.documentId !== workspace.documentId || (!diaryUrl.test(frame.url) && !examUrl.test(frame.url))) return;
+  savedWorkspace = workspace;
+  await useWorkspace(workspace.id);
+  if (examUrl.test(frame.url)) await rememberTest({ id: workspace.id }, workspace.finished);
+}
+
+async function saveWorkspace(id, documentId, finished) {
+  if (id !== diaryTabId || !documentId) return;
+  if (savedWorkspace?.id === id && savedWorkspace.documentId === documentId && savedWorkspace.finished === finished) return;
+  savedWorkspace = { id, documentId, finished };
+  await chrome.storage.local.set({ workspace: savedWorkspace });
 }
 
 async function pruneTests(keep) {
@@ -52,6 +81,7 @@ async function pruneTests(keep) {
 }
 
 async function reuseQuiz(launched) {
+  if (launched.active) return false;
   const owned = await trackedTests();
   const tabs = await Promise.all(Object.keys(owned).filter(id => Number(id) !== launched.id)
     .map(id => chrome.tabs.get(Number(id)).catch(() => undefined)));
@@ -61,6 +91,7 @@ async function reuseQuiz(launched) {
   delete owned[launched.id];
   await chrome.storage.session.set({ backgroundTests: owned });
   tabId = existing.id;
+  await useWorkspace(tabId);
   return true;
 }
 
@@ -157,9 +188,13 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
         .split('\n').filter(line => line.trim() && line !== 'Ваш ответ отправлен').join('\n');
     }
   }
-  if (/\/exam\/challenge\//.test(tab.url) &&
-      assessmentTexts.some(body => /^Тест пройден\s*$/imu.test(body ?? ''))) {
-    await rememberTest(tab, true);
+  if (examUrl.test(tab.url)) {
+    const finished = assessmentTexts.some(body => /^Тест пройден\s*$/imu.test(body ?? ''));
+    if (finished || (tab.id === diaryTabId && assessment?.progress)) await rememberTest(tab, finished);
+    const knownFinished = finished || (!assessment?.progress && (await trackedTests())[tab.id] === true);
+    await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, knownFinished);
+  } else if (diaryUrl.test(tab.url)) {
+    await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }
   return {
     status: controls.length || views.some(view => view.scoreCandidates.length) ? 'ok' : 'page_loading_or_empty',
@@ -173,21 +208,27 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
 
 async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
-  if (diaryTabId === undefined) ({ backgroundDiaryTabId: diaryTabId } =
-    await chrome.storage.session.get('backgroundDiaryTabId'));
+  await restoreWorkspace();
   const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  if (diary && !diary.active && /^https:\/\/school\.mos\.ru\/diary\//i.test(diary.url ?? '')) {
+  const finished = diary && examUrl.test(diary.url ?? '') && (await trackedTests())[diary.id] === true;
+  if (diary && (diaryUrl.test(diary.url ?? '') || finished)) {
     tabId = diary.id;
     const url = new URL(diary.url);
     const sectionUrl = url.origin + url.pathname;
     const current = name === 'Расписание'
       ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
       : sectionUrl === routes[name];
-    if (!current) await chrome.tabs.update(tabId, { url: routes[name] });
+    if (!current) {
+      await chrome.tabs.update(tabId, { url: routes[name] });
+      if (finished) {
+        const owned = await trackedTests();
+        delete owned[tabId];
+        await chrome.storage.session.set({ backgroundTests: owned });
+      }
+    }
   } else {
     tabId = (await chrome.tabs.create({ url: routes[name], active: false })).id;
-    diaryTabId = tabId;
-    await chrome.storage.session.set({ backgroundDiaryTabId: diaryTabId });
+    await useWorkspace(tabId);
   }
   return readAfterNavigation(options);
 }
@@ -248,20 +289,17 @@ async function act(method, args) {
     throw new Error('Выберите два видимых элемента задания на соответствие.');
   }
   const diaryLaunch = method === 'open' && item.kind === 'button' && item.label === 'Перейти' &&
-    /^https:\/\/school\.mos\.ru\/diary\//i.test(tab.url);
+    diaryUrl.test(tab.url);
   snapshot = undefined;
   if (diaryLaunch) return openDiaryTest(tab, item, args);
   const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
   if (result.url) {
-    const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
-    tabId = opened.id;
-    if (tab.id === diaryTabId && /^https:\/\/school\.mos\.ru\/diary\//i.test(result.url)) {
-      diaryTabId = opened.id;
-      await chrome.storage.session.set({ backgroundDiaryTabId: diaryTabId });
-      const previous = await chrome.tabs.get(tab.id).catch(() => undefined);
-      if (previous && !previous.active) await chrome.tabs.remove(previous.id).catch(() => {});
+    if (tab.id === diaryTabId && diaryUrl.test(result.url)) {
+      await chrome.tabs.update(tab.id, { url: result.url });
     } else {
-      await rememberTest(opened);
+      const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
+      tabId = opened.id;
+      if (examUrl.test(result.url)) await rememberTest(opened);
     }
   }
   if (method === 'finish') await delay(100);
@@ -346,6 +384,12 @@ async function answerQuestion(args) {
 }
 
 async function dispatch({ method, args }) {
+  if (method === 'tabCounts') {
+    await restoreWorkspace();
+    const [tabs, exams] = await Promise.all([chrome.tabs.query({}), trackedTests()]);
+    const managed = tabs.filter(tab => tab.id === diaryTabId || Object.hasOwn(exams, tab.id));
+    return { total: tabs.length, managed: managed.length };
+  }
   if (method === 'read') {
     if (args.challengeId) {
       if (!/^\d{1,15}$/.test(args.challengeId)) throw new Error('Некорректный номер теста.');

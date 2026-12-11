@@ -172,6 +172,10 @@ globalThis.connectFixture = async tab => {
   await enableReconnect();
 };
 globalThis.reconnectFixture = restoreReconnect;
+globalThis.restoreWorkspaceFixture = async () => {
+  diaryTabId = undefined;
+  await chrome.storage.session.remove(['backgroundDiaryTabId', 'backgroundTests']);
+};
 ` : ''));
   }
   context = await chromium.launchPersistentContext(join(tmp, 'profile'), {
@@ -325,24 +329,20 @@ globalThis.reconnectFixture = restoreReconnect;
     .map(window => ({ id: window.id, state: window.state, focused: window.focused,
       activeId: window.tabs.find(tab => tab.active)?.id })));
   assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
-  const openPopup = async (card, path) => {
-    const created = context.waitForEvent('page');
+  const openPopup = async (card, path, workspace) => {
+    const created = workspace ? Promise.resolve(workspace) : context.waitForEvent('page');
     const openingDiary = mesh.section('Расписание');
-    let workPage = await created;
-    await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
+    const workPage = await created;
+    if (!workspace) await workPage.goto(new URL('/diary/schedules', diaryUrl).href);
     const schedule = (await openingDiary).views[0].accessibility;
     assert.match(schedule, /Пятница, 11 декабря/);
     assert.match(schedule, /09:00 - 09:45/);
     await workPage.goto(new URL(card, diaryUrl).href);
     let task = await mesh.inspect();
     if (card === '/diary/task-picker') {
-      const previous = workPage;
-      const newTab = context.waitForEvent('page');
-      const cardOpening = act('open', task, 'Карточка');
-      workPage = await newTab;
-      await workPage.goto(new URL('/diary/task-get', diaryUrl).href);
-      task = await cardOpening;
-      assert.equal(previous.isClosed(), true);
+      const tabCount = context.pages().length;
+      task = await act('open', task, 'Карточка');
+      assert.equal(context.pages().length, tabCount);
       await workPage.bringToFront();
     }
     const beforePopup = await windowsState();
@@ -369,8 +369,11 @@ globalThis.reconnectFixture = restoreReconnect;
   };
   const completed = await openPopup('/diary/task-picker', '/exam/challenge/555');
   assert.ok((await mesh.inspect()).views[0].scoreCandidates.includes('3 из 3 баллов'));
-  const unfinished = await openPopup('/diary/task-form', '/exam/challenge/556');
-  if (!completed.isClosed()) await completed.waitForEvent('close', { timeout: 1500 });
+  await worker.evaluate(() => globalThis.restoreWorkspaceFixture());
+  const previouslyOpened = context.pages().length;
+  const unfinished = await openPopup('/diary/task-form', '/exam/challenge/556', completed);
+  assert.equal(unfinished, completed);
+  assert.equal(context.pages().length, previouslyOpened);
   assert.equal(unfinished.isClosed(), false);
   const duplicate = await openPopup('/diary/task-form', '/exam/challenge/556');
   if (!duplicate.isClosed()) await duplicate.waitForEvent('close', { timeout: 1500 });
