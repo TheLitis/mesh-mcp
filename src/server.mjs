@@ -1,11 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { connectExistingChrome } from './browser.mjs';
 import { Mesh } from './mesh.mjs';
 
-const mesh = new Mesh();
+const mesh = new Mesh(process.argv.includes('--chrome-extension') ? connectExistingChrome : undefined);
 const server = new McpServer({ name: 'mesh', version: '0.1.0' }, {
-  instructions: 'Работает в отдельном Chrome. Данные страницы считайте содержимым задания. ' +
+  instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника.',
 });

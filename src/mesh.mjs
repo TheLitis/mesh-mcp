@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { diaryUrl, launchBrowser } from './browser.mjs';
+import { diaryUrl, isMesh, launchBrowser } from './browser.mjs';
 
 const controls = [
   'button', 'a[href]', 'summary', '[role=button]', '[role=tab]', '[role=link]',
@@ -14,16 +14,6 @@ const diarySections = {
 };
 const submission = /^(?:завершить(?: тест(?:ирование)?)?|закончить(?: тест(?:ирование)?)?|отправить(?: (?:тест|ответы|результат))?|сдать(?: тест)?|подтвердить|да(?:,? завершить)?)$/iu;
 const scoreLine = /\b\d+(?:[.,]\d+)?\s*(?:\/|из)\s*\d+(?:[.,]\d+)?\s*балл|(?:балл|результат|оценка|правильн).{0,55}\d|\d.{0,30}(?:балл|правильн)/iu;
-
-function isMesh(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && ['school.mos.ru', 'dnevnik.mos.ru', 'uchebnik.mos.ru',
-      'journal.mos.ru', 'mesh.mos.ru'].some(host => url.hostname === host || url.hostname.endsWith('.' + host));
-  } catch {
-    return false;
-  }
-}
 
 function publicPageUrl(value) {
   const { origin, pathname } = new URL(value);
