@@ -1,4 +1,5 @@
 import { meshDom } from './dom.js';
+import { describeAssessment } from './assessment.js';
 
 const endpoint = 'ws://127.0.0.1:48237/mesh';
 const reconnectAlarm = 'mesh-mcp-reconnect';
@@ -61,8 +62,10 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
     .filter(frame => meshUrl.test(frame.url)).sort((a, b) => a.frameId - b.frameId);
   const snapshotId = crypto.randomUUID();
   const views = [];
+  const assessmentTexts = [];
   const controls = [];
   const images = [];
+  let screenshotCaptured = false;
   for (const frame of frames) {
     let response;
     try {
@@ -72,6 +75,7 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
       continue;
     }
     const { controls: entries, images: frameImages, ...view } = response;
+    assessmentTexts.push(view.accessibility);
     if (!includeText) delete view.accessibility;
     views.push(view);
     images.push(...frameImages.slice(0, 5 - images.length));
@@ -85,7 +89,10 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
       const [active] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
       if (active?.id === tabId && meshUrl.test(active.url ?? '')) {
         const png = screenshot.split(',')[1];
-        if (png?.length < 4000000) images.unshift(png);
+        if (png?.length < 4000000) {
+          images.unshift(png);
+          screenshotCaptured = true;
+        }
       }
     } catch { /* The user can grant activeTab by clicking the extension on this tab. */ }
   }
@@ -94,9 +101,14 @@ async function read({ start = 0, limit = 100, includeImages = false, query = '',
   const matchingControls = search
     ? controls.filter(control => control.label.toLocaleLowerCase('ru').includes(search))
     : controls;
+  const assessment = describeAssessment(assessmentTexts, controls, {
+    screenshot: screenshotCaptured,
+    media: controls.some(control => control.mediaUrls?.length),
+  });
   return {
     status: controls.length || views.some(view => view.scoreCandidates.length) ? 'ok' : 'page_loading_or_empty',
     snapshotId, views, images, totalControls: controls.length,
+    ...(assessment && { assessment }),
     ...(search && { matchingControls: matchingControls.length }),
     controls: matchingControls.slice(start, start + limit).map(({ index, documentId, ...control }) =>
       Object.fromEntries(Object.entries(control).filter(([, value]) => value !== false))),

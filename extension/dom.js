@@ -1,41 +1,52 @@
 // This function runs in Chrome's isolated extension world.
 export async function meshDom(method, args) {
   const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
-  const visible = element => {
+  const painted = element => {
     const style = getComputedStyle(element);
     return element.getClientRects().length > 0 && style.visibility === 'visible' &&
-      !element.closest('[inert], [aria-hidden=true]');
+      Number(style.opacity) > 0 && !element.closest('[inert]');
   };
+  const visible = element => painted(element) && !element.closest('[aria-hidden=true]');
   const selector = 'a[href],button,summary,input,textarea,select,label:has(input),[role=button],' +
-    '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[role=combobox],[aria-haspopup=listbox],[contenteditable=true],' +
+    '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[role=combobox],[aria-haspopup=listbox],' +
+    '[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],' +
     '[tabindex]:not([tabindex="-1"])';
   const submission = /^(?:завершить(?: (?:досрочно|тест(?:ирование)?|попытку|прохождение))?|закончить(?: (?:тест(?:ирование)?|попытку|прохождение))?|отправить(?: (?:тест|ответы|результат))?|сдать(?: тест)?|подтвердить|да(?:,? завершить)?)$/iu;
   const choices = ['checkbox', 'radio', 'option'];
   const site = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
   if (!site.test(location.href)) throw new Error('Вкладка находится за пределами МЭШ.');
   const taskText = document.body?.innerText ?? '';
-  const matching = /Установите соответствие|Сопоставьте/iu.test(taskText);
-  const ordering = /Распределите объекты по порядку|Расставьте этапы/iu.test(taskText);
-  const fill = /Заполните пропуски подходящими/iu.test(taskText);
+  const matching = /Установите соответствие|Сопоставьте|Распределите по группам/iu.test(taskText);
+  const ordering = /Распределите объекты по порядку|Расставьте этапы|Лента времени|Расположите события на ленте времени/iu.test(taskText);
+  const fill = /Заполните пропуски подходящими|Подстановка (?:слов|элементов)/iu.test(taskText);
   const table = /Заполните пустые ячейки таблицы/iu.test(taskText);
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
+  const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
+
+  function fillTarget(element) {
+    if (!fill || !element.matches('div,span,p,li,td,[role=button]') ||
+        normalize(element.innerText) || element.matches('input,textarea,select')) return false;
+    const { width, height } = element.getBoundingClientRect();
+    return width >= 8 && height >= 8 && height <= 155 &&
+      (/drop|empty|placeholder|gap|blank|slot|target|answer/i.test(element.getAttribute('class') || '') ||
+        /\u00a0|\u200b/.test(element.textContent) || element.hasAttribute('data-placeholder') ||
+        element.hasAttribute('aria-dropeffect'));
+  }
+
+  function targetVisible(element) {
+    return visible(element) || (fillTarget(element) && painted(element) &&
+      (!displayModal || displayModal.contains(element)));
+  }
 
   function matchingTarget(element) {
     if (ordering && (element.matches('[aria-roledescription=sortable], [data-rbd-draggable-id], [data-rfd-draggable-id]') ||
         element.matches('button,[role=button]') && /^\d+\.\s/u.test(normalize(element.innerText)))) return true;
+    if (fillTarget(element)) return true;
     if ((!matching && !fill) || !(element instanceof HTMLElement || element instanceof SVGElement) ||
         element.matches('a,button,input,textarea,select,header *,nav *') ||
         element.closest('a,button,header,nav')) return false;
     if (element.matches(handles)) return true;
-    if (fill && !normalize(element.innerText) && element.matches('div,span,p,li,td')) {
-      const { width, height } = element.getBoundingClientRect();
-      const cls = element.getAttribute('class') || '';
-      if (width >= 8 && height >= 8 && height <= 155 &&
-          (/drop|empty|placeholder|gap|blank|slot|target|answer/i.test(cls) ||
-            /\u00a0|\u200b/.test(element.textContent) ||
-            element.hasAttribute('data-placeholder') || element.hasAttribute('aria-dropeffect'))) return true;
-    }
     const cursor = getComputedStyle(element).cursor;
     if (!['pointer', 'grab', 'grabbing', 'move'].includes(cursor)) return false;
     return getComputedStyle(element.parentElement).cursor !== cursor ||
@@ -44,16 +55,18 @@ export async function meshDom(method, args) {
 
   function mediaUrls(root) {
     const result = [];
-    for (const media of root.querySelectorAll('img,svg image,object,[style*="background"],[role=img]')) {
-      if (!visible(media)) continue;
+    for (const media of root.querySelectorAll('img,svg image,object,audio,video,[style*="background"],[role=img]')) {
+      if (!painted(media) || (displayModal && !displayModal.contains(media))) continue;
       const background = getComputedStyle(media).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
       const source = media.currentSrc || media.getAttribute('src') || media.getAttribute('href') ||
         media.getAttribute('xlink:href') || media.getAttribute('data') || background;
       if (!source) continue;
-      const url = new URL(source, location.href);
-      if (site.test(url.href) && /\.(?:png|jpe?g|gif|webp|svg)$/i.test(url.pathname)) {
-        result.push(url.origin + url.pathname);
-      }
+      try {
+        const url = new URL(source, location.href);
+        if (site.test(url.href) && /\.(?:png|jpe?g|gif|webp|svg|mp3|wav|ogg|mp4|webm|m4a)$/i.test(url.pathname)) {
+          result.push(url.origin + url.pathname);
+        }
+      } catch { /* A CSS placeholder need not resolve to a URL. */ }
     }
     return [...new Set(result)].slice(0, 15);
   }
@@ -67,19 +80,23 @@ export async function meshDom(method, args) {
       .map(id => document.getElementById(id)?.innerText).filter(Boolean).join(' ');
     const formLabel = Array.from((input || element).labels || [], label => label.innerText).join(' ');
     const isMatch = matchingTarget(element);
-    const rect = isMatch ? element.getBoundingClientRect() : undefined;
+    const placeholder = fillTarget(element);
+    const visualChoice = choices.includes(kind) && (!formLabel || formLabel === 'Ответ без названия');
+    const rect = isMatch || args.includeImages && visualChoice ? element.getBoundingClientRect() : undefined;
     const cell = table ? element.closest('td, [role=cell]') : undefined;
     const rowLabel = cell && normalize(cell.parentElement.firstElementChild?.innerText);
     const dropdown = cell && cell !== cell.parentElement.firstElementChild &&
       (kind === 'combobox' || element.hasAttribute('aria-haspopup') ||
         element.hasAttribute('aria-expanded') || element === cell ||
         getComputedStyle(element).cursor === 'pointer');
-    const label = normalize(element.getAttribute('aria-label') || labelled || formLabel ||
-      element.innerText || element.getAttribute('placeholder') || element.title ||
-      (kind === 'submit' ? element.value : '') || (isMatch ? element.getAttribute('alt') ||
-        element.querySelector('img')?.getAttribute('alt') || 'Элемент соответствия' : '') ||
-      (dropdown ? rowLabel : '')).slice(0, 300);
-    const editable = (element === input && ['text', 'number', 'search'].includes(kind)) ||
+    const label = [
+      element.getAttribute('aria-label'), labelled, formLabel, element.innerText,
+      element.getAttribute('placeholder'), element.title, kind === 'submit' ? element.value : '',
+      dropdown ? rowLabel : '', isMatch ? element.getAttribute('alt') : '',
+      isMatch ? element.querySelector('img')?.getAttribute('alt') : '',
+      placeholder ? 'Место для ответа' : isMatch ? 'Элемент соответствия' : '',
+    ].map(normalize).find(Boolean)?.slice(0, 300) ?? '';
+    const editable = (element === input && ['text', 'number', 'search', 'tel'].includes(kind)) ||
       kind === 'textarea' || element.isContentEditable;
     const options = element instanceof HTMLSelectElement ? Array.from(element.options).flatMap((option, index) =>
       option.hidden || option.disabled || option.closest('optgroup')?.disabled
@@ -98,7 +115,9 @@ export async function meshDom(method, args) {
         element.getAttribute('aria-disabled') === 'true',
       dialog: Boolean(element.closest('dialog, [role=dialog], [role=alertdialog]')),
       href: anchor?.href, opensTab: anchor?.target === '_blank',
-      ...(isMatch && { matching: true, x: Math.round(rect.left), y: Math.round(rect.top),
+      ...(isMatch && { matching: true }),
+      ...(placeholder && { placeholder: true }),
+      ...(rect && { x: Math.round(rect.left), y: Math.round(rect.top),
         width: Math.round(rect.width), height: Math.round(rect.height) }),
       ...(media.length && { mediaUrls: media }),
     };
@@ -109,7 +128,7 @@ export async function meshDom(method, args) {
       table ? ',td,td div,td span,[role=cell]' : '';
     const candidates = document.querySelectorAll(selector + extra);
     const entries = Array.from(candidates).flatMap(element => {
-      if (!visible(element)) return [];
+      if (!targetVisible(element)) return [];
       const data = describe(element);
       return data && (element.matches(selector) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
@@ -133,15 +152,25 @@ export async function meshDom(method, args) {
       .filter(label => label && !label.startsWith('data:')).slice(0, 70);
     const images = [];
     if (args.includeImages) {
-      for (const media of document.querySelectorAll('main img, article img, main canvas, [role=img] img, img')) {
-        if (!visible(media) || images.length >= 5) continue;
+      for (const media of document.querySelectorAll('img,canvas,svg')) {
+        if (!painted(media) || (displayModal && !displayModal.contains(media)) || images.length >= 5) continue;
         const { width, height } = media.getBoundingClientRect();
         if (width < 32 || height < 25 || width * height > 900000) continue;
         try {
           const canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
-          canvas.getContext('2d').drawImage(media, 0, 0, width, height);
+          let raster = media;
+          if (media instanceof SVGSVGElement) {
+            const svg = media.cloneNode(true);
+            svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            svg.setAttribute('width', width);
+            svg.setAttribute('height', height);
+            raster = new Image();
+            raster.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+            await raster.decode();
+          }
+          canvas.getContext('2d').drawImage(raster, 0, 0, width, height);
           const png = canvas.toDataURL('image/png').split(',')[1];
           if (png?.length < 500000) images.push(png);
         } catch { /* Chrome restricts extraction of cross-origin images. */ }
@@ -152,7 +181,8 @@ export async function meshDom(method, args) {
       accessibility: [body.slice(0, 36000), ...illustrations,
         ...(args.includeImages ? mediaUrls(document) : [])].join('\n').slice(0, 38000),
       scoreCandidates, images, truncated: body.length > 36000,
-      ...(args.includeImages && { mediaUrls: mediaUrls(document) }),
+      ...(args.includeImages && { mediaUrls: mediaUrls(document),
+        viewport: { width: window.innerWidth, height: window.innerHeight } }),
       controls: entries.map(({ data: { href, opensTab, ...data } }) => ({
         ...data, options: data.options?.map(({ label, selected }) => ({ label, selected })),
       })),
@@ -162,7 +192,7 @@ export async function meshDom(method, args) {
   const snapshot = globalThis.meshMcpSnapshot;
   const entry = snapshot?.entries[args.index];
   if (!entry || snapshot.id !== args.snapshotId || snapshot.url !== location.href ||
-      !entry.element.isConnected || !visible(entry.element)) {
+      !entry.element.isConnected || !targetVisible(entry.element)) {
     throw new Error('Снимок устарел. Прочитайте текущий экран.');
   }
   const { element, data } = entry;
@@ -175,7 +205,7 @@ export async function meshDom(method, args) {
   if (method === 'answer') {
     if (args.pairIndex !== undefined) {
       const peer = snapshot.entries[args.pairIndex];
-      if (!current.matching || !peer?.element.isConnected || !visible(peer.element) ||
+      if (!current.matching || !peer?.element.isConnected || !targetVisible(peer.element) ||
           !describe(peer.element)?.matching) throw new Error('Пара элементов изменилась.');
       const target = peer.element;
       if (element.draggable) {

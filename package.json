@@ -1,6 +1,6 @@
 {
   "name": "mesh-mcp",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "check": "node --check src/server.mjs && node --check src/mesh.mjs && node --check src/browser.mjs && node --check src/extension-mesh.mjs && node --check extension/worker.js && node --check extension/dom.js",
+    "check": "node --check src/server.mjs && node --check src/mesh.mjs && node --check src/browser.mjs && node --check src/extension-mesh.mjs && node --check extension/assessment.js && node --check extension/worker.js && node --check extension/dom.js",
     "test": "node --test"
   },
   "dependencies": {
