@@ -20,7 +20,7 @@ const screens = {
     '<h1>Пятница, 11 декабря</h1><p>09:00 Физика</p></main>',
   '/homework': '<main><h1>История</h1><p>Прочитать параграф</p>' +
     '<h1>Физика</h1><p>Электромагнитные колебания</p><a href="/task">Открыть ЦДЗ</a></main>',
-  '/task': `<main><h1>Физика</h1><button onclick="setTimeout(() => window.open('/quiz'), 200)">Перейти</button></main>`,
+  '/task': '<main><h1>Физика</h1><a href="/quiz" target="_blank">Перейти</a></main>',
   '/quiz': `<main>
     <h1>Тренировочный тест по физике</h1>
     <form action="/result" onsubmit="return document.querySelector('#inductance').checked && document.querySelector('#capacitance').checked && document.querySelector('#unit').value === 'Гц' && document.querySelector('#type').value === 'frequency'">
