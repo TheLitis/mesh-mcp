@@ -25,6 +25,15 @@ export async function meshDom(method, args) {
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
   const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
   const settleEvent = () => scheduler.postTask(() => {}, { priority: 'user-visible' });
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const relationPoint = '.RelationsPoint-inner';
+  const relationGroup = '.RelationsPoint-innerRelatedGroup';
+  const relationAnswer = '.RelationsPoint-innerRelatedAnswer';
+  const relationOver = '.RelationsPoint-innerDraggingOver';
+  const center = element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
 
   function fillTarget(element) {
     if (!fill || !element.matches('div,span,p,li,td,[role=button]') ||
@@ -192,6 +201,118 @@ export async function meshDom(method, args) {
   }
 
   const snapshot = globalThis.meshMcpSnapshot;
+  if (method === 'matchingPlan') {
+    if (!matching || snapshot?.id !== args.snapshotId || snapshot.url !== location.href) return {};
+    const groups = new Map();
+    for (const { index, pairIndex } of args.answers) {
+      const handles = [snapshot.entries[index]?.element, snapshot.entries[pairIndex]?.element];
+      if (!handles.every(element => element?.matches(relationPoint) && element.isConnected)) return {};
+      const cards = handles.map(element => element.closest('[data-relations-item]'));
+      if (cards.some(card => !card)) return {};
+      const [group, answer] = cards.sort((a, b) => center(a).x - center(b).x);
+      if (center(group).x === center(answer).x) return {};
+      const label = normalize(group.innerText);
+      const value = normalize(answer.innerText);
+      if (!label || !value) return {};
+      if (!groups.has(label)) groups.set(label, new Set());
+      groups.get(label).add(value);
+    }
+    return { groups: [...groups].map(([label, values]) => [label, [...values]]),
+      question: taskText.match(/^ЗАДАНИЕ\s+(\d+)\s*$/imu)?.[1] };
+  }
+
+  if (method === 'compactMatching') {
+    const groupSelector = '.GroupsEditMobile-selector';
+    const answerSelector = '.GroupsEditMobile-answerBox';
+    const optionSelector = '.PlayerSelectorWrapper-answer';
+    let applied = 0;
+    const fail = reason => ({ applied, saved: false, advanced: false, reason });
+    const questionNumber = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+(\d+)\s*$/imu)?.[1];
+    const sameQuestion = () => !questionNumber() || questionNumber() === args.question;
+    const findUnique = (root, selector, matches) => {
+      const elements = Array.from(root.querySelectorAll(selector)).filter(element => visible(element) && matches(element));
+      return elements.length === 1 ? elements[0] : undefined;
+    };
+    const group = label => findUnique(document, groupSelector, element => normalize(element.firstElementChild?.innerText) === label);
+    const listed = (element, label) => element && findUnique(element, answerSelector, node => normalize(node.innerText) === label);
+    const button = (root, label) => findUnique(root, 'button', element => !element.disabled &&
+      normalize(element.getAttribute('aria-label') || element.innerText) === label);
+    const waitFor = async (condition, keepWaiting = sameQuestion, timeout = 1800) => {
+      const deadline = performance.now() + timeout;
+      while (keepWaiting()) {
+        const result = condition();
+        if (result) return result;
+        if (performance.now() >= deadline) break;
+        await wait(45);
+      }
+    };
+    const ready = () => args.groups.every(([label]) => group(label));
+    let reopened = false;
+    if (!args.question || questionNumber() !== args.question) return fail('Вопрос изменился до сохранения.');
+    if (!await waitFor(ready, sameQuestion, 300) && !document.querySelector(relationAnswer) &&
+        document.querySelector(relationPoint) && questionNumber() === args.question) {
+      // The player chooses its matching layout when the question mounts.
+      const previous = String(Number(args.question) - 1);
+      const next = String(Number(args.question) + 1);
+      const backButton = Number(previous) > 0 && button(document, 'Назад');
+      const adjacent = backButton ? previous : next;
+      const forwardButton = backButton || button(document, 'Далее');
+      const returnLabel = backButton ? 'Далее' : 'Назад';
+      const waitForQuestion = (number, from) => waitFor(() => questionNumber() === number,
+        () => !questionNumber() || [number, from].includes(questionNumber()));
+      forwardButton?.click();
+      if (forwardButton && await waitForQuestion(adjacent, args.question)) {
+        button(document, returnLabel)?.click();
+        reopened = Boolean(await waitForQuestion(args.question, adjacent));
+      }
+    }
+    if (!await waitFor(ready)) {
+      const groups = document.querySelectorAll(groupSelector).length;
+      return fail(`Не удалось открыть список групп в МЭШ (групп ${groups}, задание ${questionNumber() ?? 'не определено'}, открыто повторно: ${reopened ? 'да' : 'нет'}).`);
+    }
+    for (const [label, values] of args.groups) {
+      if (!sameQuestion()) return fail('Вопрос изменился до сохранения.');
+      const section = group(label);
+      if (!section) return fail('Группа изменилась до сохранения.');
+      const missing = values.filter(value => !listed(section, value));
+      if (missing.length) {
+        const add = button(section, 'Добавить объект');
+        if (!add) return fail('Кнопка добавления в группу недоступна.');
+        add.click();
+        const optionFor = value => findUnique(document, optionSelector, item => normalize(item.innerText) === value);
+        const isSelected = value => optionFor(value)?.classList.contains('PlayerSelectorWrapper-selected');
+        if (!await waitFor(() => missing.every(optionFor))) {
+          button(document, 'Отменить')?.click();
+          return fail('МЭШ не показала все нужные варианты.');
+        }
+        for (const value of missing) {
+          if (!isSelected(value)) optionFor(value)?.click();
+          if (!await waitFor(() => isSelected(value))) {
+            button(document, 'Отменить')?.click();
+            return fail('МЭШ не подтвердила выбор элемента.');
+          }
+        }
+        const confirm = await waitFor(() => missing.every(isSelected) && button(document, 'Подтвердить'));
+        if (!confirm) {
+          button(document, 'Отменить')?.click();
+          return fail('МЭШ не подтвердила выбор элементов.');
+        }
+        confirm.click();
+        if (!await waitFor(() => values.every(value => listed(group(label), value)))) {
+          return fail('МЭШ не отобразила все выбранные связи в группе.');
+        }
+      }
+      applied += values.length;
+    }
+    if (questionNumber() !== args.question || !args.groups.every(([label, values]) => values.every(value => listed(group(label), value)))) {
+      return fail('Одна из связей исчезла до сохранения.');
+    }
+    const snapshotId = crypto.randomUUID();
+    await meshDom('read', { snapshotId });
+    const outcome = await meshDom('answerQuestion', { snapshotId, answers: [], advance: args.advance });
+    return { ...outcome, applied };
+  }
+
   if (method === 'answerQuestion') {
     if (!snapshot || snapshot.id !== args.snapshotId || snapshot.url !== location.href) {
       throw new Error('Снимок устарел. Прочитайте текущий экран.');
@@ -206,14 +327,83 @@ export async function meshDom(method, args) {
       globalThis.meshMcpSnapshot = undefined;
       return { applied, saved, advanced, ...(reason && { reason }) };
     };
+    const isConnector = entry => entry?.data.matching && entry.data.label === 'Элемент соответствия' &&
+      entry.data.width <= 32 && entry.data.height <= 32;
+    const hasConnectors = answer => matching && isConnector(snapshot.entries[answer.index]) &&
+      isConnector(snapshot.entries[answer.pairIndex]);
+    const closeTo = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 24;
+    function connector(index) {
+      const entry = snapshot.entries[index];
+      if (entry.element.isConnected && targetVisible(entry.element)) return entry.element;
+      const { x, y, width, height } = entry.data;
+      const point = { x: x + width / 2, y: y + height / 2 };
+      const candidates = Array.from(document.getElementsByTagName(entry.element.localName)).filter(element => {
+        if (element.getAttribute('class') !== entry.element.getAttribute('class') || !targetVisible(element)) return false;
+        const current = center(element);
+        return Math.hypot(current.x - point.x, current.y - point.y) <= 4 &&
+          isConnector({ data: describe(element) ?? {} });
+      });
+      if (candidates.length !== 1) throw new Error('Соединитель изменился. Прочитайте текущий вопрос.');
+      entry.element = candidates[0];
+      return entry.element;
+    }
+    function connectionExists({ index, pairIndex }) {
+      const source = connector(index);
+      const target = connector(pairIndex);
+      if (source.matches(relationPoint) && target.matches(relationPoint)) {
+        const [group, child] = target.matches(relationGroup) ? [target, source] : [source, target];
+        if (!group.matches(relationGroup) || !child.matches(relationAnswer)) return false;
+        // The player draws links on a canvas and assigns each linked child its parent's color.
+        const color = getComputedStyle(group).backgroundColor;
+        return color === getComputedStyle(child).borderTopColor &&
+          !Array.from(document.querySelectorAll(relationGroup)).some(other =>
+            other !== group && painted(other) && getComputedStyle(other).backgroundColor === color);
+      }
+      const start = center(source);
+      const end = center(target);
+      return Array.from(document.querySelectorAll('svg path,svg line,svg polyline')).some(line => {
+        const matrix = line.getScreenCTM();
+        if (!matrix || !painted(line)) return false;
+        const length = line.getTotalLength();
+        if (length < 16) return false;
+        const first = line.getPointAtLength(0).matrixTransform(matrix);
+        const last = line.getPointAtLength(length).matrixTransform(matrix);
+        return (closeTo(first, start) && closeTo(last, end)) ||
+          (closeTo(first, end) && closeTo(last, start));
+      });
+    }
+    async function waitForConnection(answer) {
+      const deadline = performance.now() + 450;
+      while (heading() === original && location.href === snapshot.url) {
+        if (connectionExists(answer)) return true;
+        if (performance.now() >= deadline) break;
+        await wait(45);
+      }
+      return false;
+    }
+    const apply = answer => {
+      globalThis.meshMcpSnapshot = snapshot;
+      return meshDom('answer', { ...answer, snapshotId: args.snapshotId });
+    };
+    const verified = [];
     let applied = 0;
     for (const answer of args.answers) {
       if (heading() !== original || location.href !== snapshot.url) {
         return finish(applied, false, false, 'Вопрос изменился. Проверьте уже выполненные действия.');
       }
-      globalThis.meshMcpSnapshot = snapshot;
       try {
-        await meshDom('answer', { ...answer, snapshotId: args.snapshotId });
+        if (hasConnectors(answer)) {
+          let confirmed = connectionExists(answer);
+          for (let attempt = 0; !confirmed && attempt < 2; attempt++) {
+            if (heading() !== original || location.href !== snapshot.url) break;
+            await apply(answer);
+            confirmed = await waitForConnection(answer);
+          }
+          if (!confirmed) return finish(applied, false, false, 'МЭШ не отобразила связь. Ответ не сохранён.');
+          verified.push(answer);
+        } else {
+          await apply(answer);
+        }
       } catch (error) {
         return finish(applied, false, false, error.message);
       }
@@ -227,6 +417,13 @@ export async function meshDom(method, args) {
     }
     if (heading() !== original || location.href !== snapshot.url) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
+    }
+    try {
+      if (!verified.every(connectionExists)) {
+        return finish(applied, false, false, 'Одна из связей исчезла до сохранения. Ответ не сохранён.');
+      }
+    } catch (error) {
+      return finish(applied, false, false, error.message);
     }
     const save = button('Ответить');
     if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
@@ -285,12 +482,13 @@ export async function meshDom(method, args) {
         send('drop', target);
         send('dragend', element);
       } else if (ordering || fill || current.width <= 32 && describe(target).width <= 32) {
-        const center = node => {
-          const rect = node.getBoundingClientRect();
-          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-        };
         const from = center(element);
         const to = center(target);
+        const card = target.matches(relationPoint) && target.closest('[data-relations-item]');
+        if (card) {
+          const rect = card.getBoundingClientRect();
+          to.x = Math.min(rect.right - 10, Math.max(rect.left + 10, to.x));
+        }
         const send = (phase, node, { x, y }, buttons) => {
           const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons };
           node.dispatchEvent(new PointerEvent('pointer' + phase, {
@@ -302,9 +500,22 @@ export async function meshDom(method, args) {
         await settleEvent();
         for (const fraction of [0.15, 0.5, 0.85, 1]) {
           const point = { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
-          const node = fraction === 1 ? target : document.elementFromPoint(point.x, point.y) || document.body;
-          send('move', node, point, 1);
+          const node = document.elementFromPoint(point.x, point.y) || (fraction === 1 ? target : document.body);
+          // Other matching controls may receive their pointer events on the handle itself.
+          if (!card && fraction === 1) send('move', target, point, 1);
+          else send('move', node, point, 1);
           await settleEvent();
+        }
+        if (card) {
+          const deadline = performance.now() + 450;
+          while (!card.querySelector(relationOver) && performance.now() < deadline) {
+            await wait(45);
+            send('move', document.elementFromPoint(to.x, to.y) || card, to, 1);
+          }
+          if (!card.querySelector(relationOver)) {
+            send('cancel', card, to, 0);
+            return {};
+          }
         }
         send('up', target, to, 0);
       } else {

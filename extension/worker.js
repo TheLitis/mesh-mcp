@@ -261,6 +261,42 @@ async function act(method, args) {
   return readAfterNavigation();
 }
 
+function setMatchingViewport(compact) {
+  if (location.origin !== 'https://uchebnik.mos.ru' || !location.pathname.startsWith('/exam/challenge/')) return false;
+  const key = Symbol.for('mesh.mcp.matchingViewport');
+  if (!compact) {
+    window[key]?.();
+    return true;
+  }
+  if (window[key]) return true;
+  const original = window.matchMedia;
+  const queries = new Set();
+  let enabled = true;
+  function matchMedia(query) {
+    const result = original.call(window, query);
+    if (!/^\(min-width:\s*(?:900|1280)px\)$/.test(result.media)) return result;
+    queries.add(result);
+    return new Proxy(result, { get(target, property) {
+      if (property === 'matches' && enabled) return false;
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  }
+  window.matchMedia = matchMedia;
+  const restore = () => {
+    clearTimeout(deadline);
+    enabled = false;
+    if (window.matchMedia === matchMedia) window.matchMedia = original;
+    delete window[key];
+    for (const query of queries) {
+      query.dispatchEvent(new MediaQueryListEvent('change', { matches: query.matches, media: query.media }));
+    }
+  };
+  const deadline = setTimeout(restore, 20000);
+  window[key] = restore;
+  return true;
+}
+
 async function answerQuestion(args) {
   const tab = await chrome.tabs.get(tabId);
   if (!snapshot || snapshot.tabId !== tabId || snapshot.url !== tab.url || snapshot.snapshotId !== args.snapshotId) {
@@ -279,7 +315,25 @@ async function answerQuestion(args) {
     return { index: item.index, pairIndex: pair.index };
   });
   snapshot = undefined;
-  const outcome = await runDom(documentId, 'answerQuestion', { ...args, answers });
+  const plan = !tab.active && answers.every(answer => answer.pairIndex !== undefined)
+    ? await runDom(documentId, 'matchingPlan', { snapshotId: args.snapshotId, answers })
+    : {};
+  let outcome;
+  if (plan.groups?.length && plan.question) {
+    const viewport = compact => chrome.scripting.executeScript({
+      target: { tabId: tab.id, documentIds: [documentId] }, world: 'MAIN', func: setMatchingViewport, args: [compact],
+    });
+    const [mode] = await viewport(true);
+    if (mode?.result) {
+      try {
+        outcome = await runDom(documentId, 'compactMatching', { ...plan, advance: args.advance });
+      } finally {
+        // A navigation replaces the document and its temporary media-query override.
+        await viewport(false).catch(() => {});
+      }
+    }
+  }
+  outcome ??= await runDom(documentId, 'answerQuestion', { ...args, answers });
   const view = await readAfterNavigation({ brief: true, includeText: !outcome.saved || outcome.advanced });
   return { ...view, answerOutcome: outcome };
 }

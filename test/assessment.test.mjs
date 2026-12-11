@@ -85,3 +85,129 @@ test('читает нарисованные варианты и сохраняе
   await run('answer', { snapshotId: 'matching', index, pairIndex });
   assert.match(await page.locator('main').innerText(), /Ответ записан/);
 });
+
+test('перепроверяет линии соответствия после каждого перетаскивания и перед сохранением', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8', body: `
+      <style>
+        .connector { position: absolute; width: 16px; height: 16px; cursor: grab; background: gray }
+        svg { position: absolute; inset: 0; pointer-events: none }
+      </style>
+      <main><p>ЗАДАНИЕ 7</p><p>Установите соответствие между объектами двух столбцов</p>
+        <svg width="450" height="430"></svg>
+        <div class="connector" id="from" style="left:80px;top:150px"></div>
+        <div class="connector" id="first" style="left:280px;top:150px"></div>
+        <div class="connector" id="second" style="left:280px;top:210px"></div>
+        <button onclick="this.textContent='Изменить ответ'">Ответить</button>
+      </main>
+      <script>
+        let origin;
+        document.addEventListener('pointerdown', event => { origin = event.target; });
+        window.drops = [];
+        document.addEventListener('pointerup', event => {
+          const target = event.target;
+          if (!origin || !target.matches('.connector')) return;
+          drops.push(target.id);
+          if (target.id === 'first' && drops.length === 1) return;
+          setTimeout(() => {
+            const svg = document.querySelector('svg');
+            if (location.search && target.id === 'second') svg.replaceChildren();
+            const a = origin.getBoundingClientRect();
+            const b = target.getBoundingClientRect();
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            const attrs = { x1:a.x+8, y1:a.y+8, x2:b.x+8, y2:b.y+8, stroke:'blue' };
+            for (const [name,value] of Object.entries(attrs)) line.setAttribute(name,value);
+            svg.append(line);
+            if (origin.isConnected) origin.replaceWith(origin.cloneNode());
+          }, 70);
+        });
+      </script>`,
+  }));
+  for (const losesConnection of [false, true]) {
+    await page.goto('https://uchebnik.mos.ru/exam/challenge/7' + (losesConnection ? '?reset' : ''));
+    await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+    const result = await page.evaluate(async () => {
+      const snapshotId = 'matching';
+      const view = await fixtureMeshDom('read', { snapshotId });
+      const [index, first, second] = view.controls.flatMap((control, id) => control.matching ? [id] : []);
+      return fixtureMeshDom('answerQuestion', { snapshotId, answers: [
+        { index, pairIndex: first }, { index, pairIndex: second },
+      ] });
+    });
+    assert.deepEqual(await page.evaluate(() => drops), ['first', 'first', 'second']);
+    assert.equal(result.applied, 2);
+    assert.equal(result.saved, !losesConnection);
+    assert.equal(await page.getByRole('button').innerText(), losesConnection ? 'Ответить' : 'Изменить ответ');
+  }
+});
+
+test('выбирает несколько элементов в группе и сверяет список до сохранения', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <p id="question">ЗАДАНИЕ 7</p><p>Установите соответствие между объектами двух столбцов</p>
+    <div class="RelationsPoint-inner" hidden>Соединитель</div>
+    <button onclick="question.textContent='ЗАДАНИЕ 6'">Назад</button>
+    <button onclick="remount()">Далее</button>
+    <section class="GroupsEditMobile-selector">
+      <h2>Группа</h2><button onclick="dialog.showModal()">Добавить объект</button>
+    </section>
+    <dialog>
+      <div class="PlayerSelectorWrapper-answer" onclick="select(this)">Первый</div>
+      <div class="PlayerSelectorWrapper-answer" onclick="select(this)">Второй</div>
+      <button onclick="dialog.close()">Отменить</button>
+      <button onclick="confirmOptions()">Подтвердить</button>
+    </dialog>
+    <button onclick="this.textContent='Изменить ответ'">Ответить</button>
+    <script>
+      const dialog = document.querySelector('dialog');
+      const selectedClass = 'PlayerSelectorWrapper-selected';
+      const group = document.querySelector('section');
+      if (location.search === '?remount') {
+        group.remove();
+        document.querySelector('.RelationsPoint-inner').hidden = false;
+      }
+      function remount() {
+        question.textContent = 'ЗАДАНИЕ 7';
+        document.body.append(group);
+      }
+      let selectedOptions = new Set();
+      function select(option) {
+        const next = new Set(selectedOptions);
+        if (next.has(option)) next.delete(option); else next.add(option);
+        queueMicrotask(() => {
+          selectedOptions = next;
+          for (const item of dialog.querySelectorAll('.PlayerSelectorWrapper-answer')) {
+            item.classList.toggle(selectedClass, selectedOptions.has(item));
+          }
+        });
+      }
+      function confirmOptions() {
+        dialog.close();
+        const selected = [...dialog.querySelectorAll('.' + selectedClass)];
+        for (const option of location.search === '?missing' ? selected.slice(0, 1) : selected) {
+          const listed = document.createElement('div');
+          listed.className = 'GroupsEditMobile-answerBox';
+          listed.textContent = option.innerText;
+          document.querySelector('section').append(listed);
+        }
+      }
+    </script>`,
+  }));
+  for (const scenario of ['', '?missing', '?remount']) {
+    const missing = scenario === '?missing';
+    await page.goto('https://uchebnik.mos.ru/exam/challenge/7' + scenario);
+    await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+    const outcome = await page.evaluate(() => fixtureMeshDom('compactMatching', {
+      question: '7', groups: [['Группа', ['Первый', 'Второй']]],
+    }));
+    assert.equal(outcome.saved, !missing);
+    assert.equal(outcome.applied, missing ? 0 : 2);
+    const save = page.getByRole('button', { name: missing ? 'Ответить' : 'Изменить ответ' });
+    assert.equal(await save.count(), 1);
+  }
+});
