@@ -21,12 +21,19 @@ const screens = {
   '/quiz': `<main>
     <h1>Тренировочный тест по физике</h1>
     <form action="/result" onsubmit="return document.querySelector('#inductance').checked && document.querySelector('#capacitance').checked && document.querySelector('#unit').value === 'Гц'">
-      <fieldset><legend>Какие параметры определяют период LC-контура?</legend>
-        <label><input id="inductance" type="checkbox">Индуктивность</label>
-        <label><input id="capacitance" type="checkbox">Ёмкость</label>
-      </fieldset>
-      <label>Единица частоты <input id="unit" placeholder="Единица частоты"></label>
-      <button type="button" onclick="document.querySelector('dialog').showModal()">Завершить тест</button>
+      <section id="first">
+        <fieldset><legend>Какие параметры определяют период LC-контура?</legend>
+          <label><input id="inductance" type="checkbox">Индуктивность</label>
+          <label><input id="capacitance" type="checkbox">Ёмкость</label>
+        </fieldset>
+        <button type="button" onclick="this.hidden = true; document.querySelector('#next').hidden = false">Ответить</button>
+        <button id="next" type="button" hidden onclick="document.querySelector('#first').hidden = true; document.querySelector('#second').hidden = false">Следующий вопрос</button>
+      </section>
+      <section id="second" hidden>
+        <h2>В каких единицах измеряется частота?</h2>
+        <label>Единица частоты <input id="unit" placeholder="Единица частоты"></label>
+        <button type="button" onclick="document.querySelector('dialog').showModal()">Завершить тест</button>
+      </section>
       <dialog><p>Завершить тестирование?</p><button>Подтвердить</button></dialog>
     </form>
   </main>`,
@@ -87,6 +94,10 @@ test('полный цикл по MCP в открытом Chrome и сохран�
   view = await act('answer', view, 'Индуктивность', 'checkbox', true);
   await assert.rejects(act('answer', stale, 'Ёмкость', 'checkbox', true), /устарел/);
   view = await act('answer', view, 'Ёмкость', 'checkbox', true);
+  view = await act('open_element', view, 'Ответить');
+  view = await act('open_element', view, 'Следующий вопрос');
+  view = await call('read');
+  assert.match(view.views[0].accessibility, /В каких единицах измеряется частота/);
   view = await act('answer', view, 'Единица частоты', 'text', 'Гц');
   await assert.rejects(act('open_element', view, 'Завершить тест'), /отдельные инструменты/);
   view = await act('finish', view, 'Завершить тест');
