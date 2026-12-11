@@ -17,6 +17,12 @@
 
 Установщик добавит MCP в доступные клиенты. Расширение подключится автоматически после загрузки в Chrome.
 
+## Демонстрация
+
+[![Задание по механическим волнам в МЭШ. Нажмите, чтобы открыть видео.](docs/mesh-mcp-demo.webp)](https://github.com/TheLitis/mesh-mcp/releases/download/v0.7.2/mesh-mcp-waves.mp4)
+
+МЭШ MCP проходит ЦДЗ по физике и получает **10 из 10**. [Смотреть видео · MP4, 33 секунды](https://github.com/TheLitis/mesh-mcp/releases/download/v0.7.2/mesh-mcp-waves.mp4)
+
 ## Что умеет
 
 | Раздел | Возможности |
