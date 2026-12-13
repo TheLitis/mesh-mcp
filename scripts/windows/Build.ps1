@@ -34,11 +34,8 @@ try {
     foreach ($file in @('Install.cmd','Install.ps1','Uninstall.cmd','Setup.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
     }
-    foreach ($file in @('package.json','package-lock.json','README.md','LICENSE','CONTRIBUTING.md','SECURITY.md')) {
+    foreach ($file in @('package.json','package-lock.json','README.md','CHANGELOG.md','ROADMAP.md','LICENSE','CONTRIBUTING.md','SECURITY.md')) {
         Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $app
-    }
-    if (Test-Path -LiteralPath (Join-Path $repo 'CHANGELOG.md')) {
-        Copy-Item -LiteralPath (Join-Path $repo 'CHANGELOG.md') -Destination $app
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $app -Recurse
