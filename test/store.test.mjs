@@ -67,8 +67,9 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   await bridge.close();
   bridge = await startBridge(port,config);
   context = await launch();
-  const again = await context.newPage();
-  await again.goto(options);
+  // Chrome can restore the settings tab itself during profile startup.
+  const again = findOptions() ?? await context.newPage();
+  if (again.url() !== options) await again.goto(options, { waitUntil: 'commit' });
   await again.getByText('Подключено',{exact:true}).waitFor({timeout:8000});
   assert.ok((await status()).browserConnected);
 });

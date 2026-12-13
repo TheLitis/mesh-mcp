@@ -295,7 +295,12 @@ globalThis.countSnapshotsFixture = () => {
   baseline.push(view = await act('open', view, 'Ответить'));
   baseline.push(view = await act('open', view, 'Далее'));
   const baselineMs = performance.now() - started;
-  await diary.goto(new URL('/quiz', diaryUrl).href);
+  // Wait for the new document and its controls before taking a fresh snapshot.
+  const resetQuiz = async () => {
+    await diary.goto(new URL('/quiz', diaryUrl).href, { waitUntil: 'commit' });
+    await diary.getByText('Индуктивность', { exact: true }).first().waitFor({ timeout: 5000 });
+  };
+  await resetQuiz();
   view = await mesh.inspect();
   const interrupted = await mesh.answerQuestion({ snapshotId: view.snapshotId, advance: true, answers: [
     { id: control(view, 'Индуктивность', 'checkbox'), value: true },
@@ -305,7 +310,7 @@ globalThis.countSnapshotsFixture = () => {
   assert.equal(interrupted.answerOutcome.saved, false);
   assert.equal(interrupted.answerOutcome.advanced, false);
   assert.equal(interrupted.assessment.number, 1);
-  await diary.goto(new URL('/quiz', diaryUrl).href);
+  await resetQuiz();
   view = await mesh.inspect();
   const batchStarted = performance.now();
   view = await mesh.answerQuestion({ snapshotId: view.snapshotId, advance: true, answers: [
