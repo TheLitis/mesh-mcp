@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>МЭШ mcp — Дневник Московской электронной школы в Codex и Claude Code</title>
+  <meta
+    name="description"
+    content="Расписание уроков, домашние задания и ЦДЗ из МЭШ в одном чате. Бесплатный MCP-сервер для Windows и расширение Chrome. Посмотрите демонстрацию и скачайте установщик."
+  />
+  <link rel="canonical" href="https://thelitis.github.io/mesh-mcp/" />
+  <link rel="icon" href="icon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://thelitis.github.io/mesh-mcp/" />
+  <meta property="og:title" content="МЭШ mcp — все задания в одном чате" />
+  <meta
+    property="og:description"
+    content="Спросите, что задали на завтра. Получите расписание и домашнюю работу без повторов в Codex или Claude Code."
+  />
+  <meta property="og:image" content="https://thelitis.github.io/mesh-mcp/cover.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #101f40;
+      background: #f4f7ff;
+      font:
+        17px/1.55 'Segoe UI',
+        system-ui,
+        sans-serif;
+    }
+    a {
+      color: inherit;
+      text-underline-offset: 4px;
+    }
+    a:hover {
+      opacity: 0.82;
+    }
+    a:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #718fff;
+      outline-offset: 4px;
+    }
+    .wrap {
+      width: min(1120px, 90%);
+      margin: auto;
+    }
+    header {
+      background: #091b40;
+      color: white;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+    }
+    header:before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background:
+        linear-gradient(90deg, #091b40 0%, #091b40fa 31%, #091b4000 68%),
+        url(sky.png) calc(50% + 350px) center / auto 100% no-repeat;
+    }
+    nav,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    nav {
+      padding: 30px 0;
+      font-weight: 600;
+    }
+    nav img {
+      margin-right: auto;
+      max-width: 45%;
+      height: auto;
+    }
+    nav a {
+      text-decoration: none;
+      text-shadow: 0 1px 5px #071638;
+    }
+    h1,
+    h2 {
+      line-height: 1.04;
+      letter-spacing: -0.05em;
+      margin: 0;
+      text-wrap: balance;
+    }
+    h1 {
+      font-size: clamp(50px, 5.6vw, 82px);
+      margin-top: 72px;
+    }
+    h1 span {
+      color: #70efd1;
+    }
+    header p {
+      max-width: 510px;
+      font-size: 21px;
+      color: #e0eaff;
+      margin: 26px 0 34px;
+    }
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      background: #70efd1;
+      color: #091b40;
+      padding: 15px 23px;
+      border-radius: 13px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    small {
+      display: block;
+      color: #cad9f6;
+      padding: 14px 0 78px;
+      font-size: 14px;
+    }
+    section {
+      padding: 76px 0;
+    }
+    h2 {
+      font-size: clamp(34px, 4vw, 50px);
+    }
+    .demo {
+      display: grid;
+      grid-template-columns: 32% 1fr;
+      gap: 5%;
+      align-items: center;
+    }
+    video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16/9;
+      border-radius: 20px;
+      box-shadow: 0 18px 46px #163c8626;
+      background: #0a1e45;
+    }
+    button {
+      color: #374d73;
+      border: 0;
+      border-bottom: 1px solid #cdd9ef;
+      background: none;
+      text-align: left;
+      width: 100%;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 15px 0;
+      display: flex;
+      justify-content: space-between;
+    }
+    button[aria-pressed='true'],
+    button:hover {
+      color: #184ad9;
+    }
+    button[aria-pressed='true'] {
+      border-color: #184ad9;
+    }
+    button span {
+      font-weight: 400;
+    }
+    h2 + button {
+      margin-top: 20px;
+    }
+    #install {
+      background: white;
+    }
+    ol {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 0;
+      list-style: none;
+      gap: 40px;
+      margin: 42px 0;
+    }
+    li {
+      counter-increment: steps;
+    }
+    li:before {
+      content: '0' counter(steps);
+      display: block;
+      color: #2454e8;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    strong {
+      font-size: 21px;
+      display: block;
+      margin-bottom: 8px;
+    }
+    #install a,
+    footer a {
+      color: #194bcc;
+    }
+    footer {
+      padding: 40px 0 55px;
+      font-size: 15px;
+    }
+    footer p {
+      max-width: 760px;
+      margin: 0 auto 0 0;
+    }
+    @media (max-width: 1160px) {
+      header:before {
+        background:
+          linear-gradient(90deg, #091b40 0%, #091b40ec 33%, transparent 68%),
+          linear-gradient(#091b40, transparent 27%, transparent 70%, #091b40),
+          url(sky.png) calc(50% + 23vw) center / 99vw auto no-repeat;
+      }
+      header p {
+        max-width: 46%;
+      }
+      .demo {
+        grid-template-columns: 1fr;
+        gap: 28px;
+      }
+      .row {
+        gap: 16px;
+      }
+      ol {
+        gap: 22px;
+      }
+    }
+    @media (max-width: 740px) {
+      header:before {
+        background:
+          linear-gradient(#091b40 5%, transparent 38%, transparent 78%, #091b40),
+          url(sky.png) center/cover;
+        top: 56px;
+        height: 230px;
+      }
+      nav {
+        padding: 18px 0;
+        font-size: 15px;
+        gap: 15px;
+      }
+      nav img {
+        width: 136px;
+      }
+      h1 {
+        margin-top: 223px;
+        font-size: clamp(38px, 9vw, 54px);
+      }
+      header p {
+        max-width: none;
+        font-size: 18px;
+        margin: 18px 0 24px;
+      }
+      small {
+        padding-bottom: 40px;
+      }
+      ol {
+        grid-template-columns: 1fr;
+      }
+      section {
+        padding: 42px 0;
+      }
+      video {
+        border-radius: 12px;
+      }
+      nav a:first-of-type {
+        display: none;
+      }
+      .cta {
+        justify-content: center;
+        width: 100%;
+      }
+    }
+  </style>
+  <header>
+    <div class="wrap">
+      <nav>
+        <img src="brand.png" width="172" height="36" alt="МЭШ mcp" /><a href="#demo">Демо</a
+        ><a href="#install">Установка</a><a href="https://github.com/TheLitis/mesh-mcp">GitHub ↗</a>
+      </nav>
+      <h1>Что задали<br /><span>на завтра?</span></h1>
+      <p>
+        Спросите в Codex или Claude Code. МЭШ mcp соберёт расписание, домашние задания и ссылки на тесты из
+        вашего Дневника.
+      </p>
+      <div class="row">
+        <a
+          class="cta"
+          href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip"
+          >↓ Скачать для Windows</a
+        ><a href="#demo">Смотреть демо</a>
+      </div>
+      <small>Windows x64 · Chrome · ZIP 50 МБ · Бесплатно</small>
+    </div>
+  </header>
+  <main>
+    <section id="demo" class="demo wrap">
+      <div>
+        <h2>Как это работает</h2>
+        <button data-id="diary" aria-pressed="true">Задания без повторов <span>10 c</span></button>
+        <button data-id="tabs" aria-pressed="false">Работа в фоне <span>10 c</span></button>
+        <button data-id="homework" aria-pressed="false">Повторная попытка <span>30 c</span></button>
+      </div>
+      <div>
+        <video
+          controls
+          playsinline
+          preload="none"
+          poster="diary.png"
+          src="diary.mp4"
+          aria-label="Демонстрация МЭШ mcp"
+        ></video>
+        <p id="caption" aria-live="polite">
+          Пять записей из Дневника превращаются в список из трёх предметов.
+        </p>
+        <a href="https://github.com/TheLitis/mesh-mcp/blob/main/docs/demos.md">Все видео с описаниями</a>
+      </div>
+    </section>
+    <section id="install">
+      <div class="wrap">
+        <h2>Как подключить Дневник</h2>
+        <ol>
+          <li>
+            <strong>Установите сервер</strong>Распакуйте ZIP, запустите <code>Install.cmd</code> и выберите
+            Codex или Claude Code.
+          </li>
+          <li>
+            <strong>Подключите Chrome</strong>В профиле с открытой МЭШ загрузите распакованное расширение по
+            инструкции мастера.
+          </li>
+          <li>
+            <strong>Задайте вопрос</strong>Перезапустите клиент и спросите в чате «Когда завтра первый урок
+            и что нужно подготовить?»
+          </li>
+        </ol>
+        <div class="row">
+          <a href="https://github.com/TheLitis/mesh-mcp/blob/main/docs/installation.md"
+            >Инструкция со скриншотами</a
+          ><a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Релиз и проверка подписи</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <p>
+      Независимый проект с открытым кодом. Сервер работает на вашем ПК. Клиент может передавать сведения из
+      Дневника сервису модели и по запросу отправлять ответы. Условия и стоимость использования модели
+      зависят от клиента.
+    </p>
+    <a href="https://github.com/TheLitis/mesh-mcp/blob/main/PRIVACY.md">Конфиденциальность</a>
+  </footer>
+  <script>
+    const video = document.querySelector('video');
+    const buttons = document.querySelectorAll('button[data-id]');
+    const descriptions = {
+      diary: document.querySelector('#caption').textContent,
+      tabs: 'Вкладка с музыкой остаётся активной, пока МЭШ загружает расписание и задания.',
+      homework:
+        'Кадры реальной попытки с уже известными ответами. Запрос и схема сопоставления воссозданы для демонстрации.',
+    };
+    for (const button of buttons)
+      button.onclick = () => {
+        const id = button.dataset.id;
+        for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+        document.querySelector('#caption').textContent = descriptions[id];
+        video.removeAttribute('poster');
+        video.src = id + '.mp4';
+        video.play().catch(() => {});
+      };
+  </script>
+</html>
