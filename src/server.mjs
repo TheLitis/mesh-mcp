@@ -10,7 +10,7 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const version = '0.8.0';
+const version = '0.9.0';
 const server = new McpServer({ name: 'mesh', version }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
@@ -95,6 +95,7 @@ register('mesh_answer', 'Выбрать вариант ответа по ID ил
   });
 register('mesh_answer_question', 'Заполнить и сохранить один вопрос за один вызов. ' +
   'Для сортировки передайте order — ID всех элементов в итоговом порядке. Для пропусков используйте пары id и targetId в answers. ' +
+  'Для ячеек combobox в таблице передавайте исходный id ячейки и точный текст варианта в value. ' +
   'advance=true переходит к следующему вопросу после подтверждения сохранения. Тест не завершает.',
   {
     snapshotId: reference.snapshotId,
