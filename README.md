@@ -10,7 +10,7 @@
 Спросите в чате, **что задали на завтра**, откройте тест из Дневника или разберите задачу по рисунку. МЭШ MCP связывает Codex и Claude Code с Московской электронной школой через ваш профиль Chrome.
 
 <p align="center">
-  <strong><a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Скачать для Windows x64</a></strong>　·　<a href="#установка">Установка</a>　·　<a href="#примеры-запросов">Примеры запросов</a>　·　<a href="#демонстрации">Ещё два видео</a>
+  <strong><a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Скачать для Windows x64</a></strong>　·　<a href="#установка">Установка</a>　·　<a href="#примеры-запросов">Примеры запросов</a>　·　<a href="#демонстрации">Две анимации</a>
 </p>
 
 ## ЦДЗ по физике · 34 секунды видео
@@ -69,23 +69,33 @@ https://github.com/user-attachments/assets/ec0df34b-0bc7-451c-89ca-92d05b2e25e3
 
 ## Демонстрации
 
-Для этих двух записей мы вывели ответы локального MCP и счётчики Chrome на отдельный экран. Данные получены из реальной МЭШ. Имя ученика, школа и ссылки на личные задания скрыты.
+Две анимации по данным реального прогона МЭШ. Раскройте нужную сцену, чтобы посмотреть её прямо здесь.
 
 <details>
-<summary><strong>Дневник · Домашняя работа по трём предметам</strong>　10 с</summary>
+<summary><strong>Что задали на завтра?</strong> · Дневник за 10 секунд</summary>
 
-https://github.com/user-attachments/assets/d77dac5a-20f3-4e9f-b4e4-a96fd0a6fa35
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/motion/diary.png">
+  <img src="assets/motion/diary.webp" alt="Календарь перелистывается на 14 декабря. В списке на завтра три предмета — алгебра, физика и история. По истории нужно пересказать параграф 5.">
+</picture>
 
-Из списка на следующий день выбраны три предмета. Повторяющиеся записи объединены. [Скачать MP4](https://github.com/TheLitis/mesh-mcp/releases/download/v0.9.1/diary.mp4)
+В Дневнике алгебра и история встречались дважды. По просьбе пользователя агент может объединить повторы и показать по одной строке на предмет.
+
+[Скачать анимацию · MP4, 1080p, 60 кадров/с](https://github.com/TheLitis/mesh-mcp/releases/download/v0.9.1/diary-motion.mp4)
 
 </details>
 
 <details>
-<summary><strong>Фоновый режим · Расписание и задания в одной вкладке</strong>　11 с</summary>
+<summary><strong>Как МЭШ работает в фоне?</strong> · Две команды в одной вкладке</summary>
 
-https://github.com/user-attachments/assets/96dbeade-ea57-4ad8-a916-fb6701638d77
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/motion/tabs.png">
+  <img src="assets/motion/tabs.webp" alt="Музыкальный плеер остаётся на экране, пока МЭШ получает расписание и задания в фоновой вкладке. Переключений нет.">
+</picture>
 
-За время двух запросов расширение зафиксировало одну рабочую вкладку, ноль новых вкладок и ноль переключений. [Скачать MP4](https://github.com/TheLitis/mesh-mcp/releases/download/v0.9.1/tabs.mp4)
+Музыкальный плеер иллюстрирует активную вкладку. Во время проверки расширение прочитало расписание и задания в одной рабочей вкладке Chrome. Счётчики зафиксировали **0 новых вкладок и 0 переключений**.
+
+[Скачать анимацию · MP4, 1080p, 60 кадров/с](https://github.com/TheLitis/mesh-mcp/releases/download/v0.9.1/tabs-motion.mp4)
 
 </details>
 
