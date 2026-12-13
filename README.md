@@ -1,32 +1,22 @@
 <h1 align="center">
   <picture>
     <source media="(max-width: 920px)" srcset="docs/media/banner-mobile.png">
-    <img src="docs/media/banner.png" alt="МЭШ MCP — Дневник и тесты в чате Codex и Claude Code">
+    <img src="docs/media/banner.png" alt="МЭШ MCP — все задания в одном чате с Codex или Claude Code">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="https://github.com/TheLitis/mesh-mcp/releases/latest"><img alt="Последний релиз" src="https://img.shields.io/github/v/release/TheLitis/mesh-mcp?label=release&amp;color=167567"></a>
-  <a href="docs/installation.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-345ccb"></a>
-  <a href="https://github.com/TheLitis/mesh-mcp/actions/workflows/checks.yml"><img alt="Проверки Windows" src="https://github.com/TheLitis/mesh-mcp/actions/workflows/checks.yml/badge.svg?branch=main"></a>
-  <a href="LICENSE"><img alt="Лицензия MIT" src="https://img.shields.io/badge/license-MIT-167567"></a>
+  <strong>Расписание, домашние задания и тесты по разным предметам.</strong><br>
+  МЭШ MCP связывает Codex и Claude Code с вашим Дневником через Chrome.
 </p>
-
-**МЭШ MCP** подключает Codex и Claude Code к Московской электронной школе через ваш профиль Chrome. Спросите, что задали на завтра, попросите объяснить рисунок в тесте или проверьте балл за попытку.
 
 <p align="center">
-  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.10.0/Mesh-MCP-0.10.0-win-x64.zip"><img src="docs/media/download.png" width="342" alt="Скачать МЭШ MCP 0.10.0 для Windows x64 в формате ZIP"></a>
+  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.0/Mesh-MCP-0.11.0-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ MCP 0.11.0 для Windows x64 в формате ZIP"></a>
   <br>
-  <a href="#установка">Установка</a> · <a href="#дневник">Дневник</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Релиз</a>
+  <a href="#установка">Установка</a> · <a href="#тесты">Тесты</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="docs/demos.md">Все видео</a>
 </p>
 
-## ЦДЗ по физике · 36 с
-
-https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
-
-В этой попытке МЭШ поставила **10 из 10**. В начале показан пример запроса. Дальше идёт ускоренная запись реального ЦДЗ с вводом чисел, выбором вариантов, соединением пар и проверкой результата. Для съёмки повторно внесены ответы прошлой попытки. [По эпизодам](docs/demos.md#цдз-по-физике) · [Замеры без готовых ответов](#результаты-проверок)
-
-## Дневник
+## Домашние задания
 
 > Что задали на завтра? Сгруппируй по предметам и убери повторы.
 
@@ -35,24 +25,32 @@ https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
   <img src="assets/motion/diary.webp" alt="Дневник за 14 декабря. По алгебре и физике нужно выполнить задания, по истории — пересказать параграф 5.">
 </picture>
 
-В Дневнике алгебра и история встречались дважды. После объединения повторов осталось три предмета. [Анимация в Full HD](docs/demos.md#дневник)
+В Дневнике было пять записей. Алгебра и история повторялись, поэтому в ответе осталось три предмета. [Анимация в Full HD](docs/demos.md#дневник)
 
-### Работа в фоне
+## Тесты
 
-> Найди уроки физики на этой неделе и покажи домашнюю работу по дням.
+Встроенный тест можно открыть из Дневника, разобрать вопрос с рисунком, заполнить ответы и проверить балл. Набор действий зависит от [формата задания](docs/assessment-formats.md).
+
+https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
+
+**36 секунд от карточки до результата.** В начале показан пример запроса. Для записи в реальной МЭШ повторно внесены ответы прошлой попытки. Видео ускорено. [По эпизодам](docs/demos.md#тесты) · [Замеры без готовых ответов](#результаты-проверок)
+
+## Работа в фоне
+
+> Покажи расписание на неделю и домашнюю работу по дням.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/motion/tabs.png">
   <img src="assets/motion/tabs.webp" alt="Музыка продолжает играть в активной вкладке. Расписание и задания загружаются в фоновой вкладке МЭШ.">
 </picture>
 
-Обе анимации иллюстрируют реальные запросы. Во время проверки расписания и заданий расширение переиспользовало **одну рабочую вкладку**. Новых вкладок и переключений не было. При незавершённой попытке Дневнику может понадобиться вторая вкладка. [Анимация в Full HD](docs/demos.md#фоновый-режим)
+Анимации показывают работу с данными реального прогона. Для двух запросов расширение использовало одну рабочую вкладку без переключений. Если тест ещё идёт, Дневнику может понадобиться вторая вкладка. [Анимация в Full HD](docs/demos.md#фоновый-режим)
 
 ## Установка
 
 Понадобятся **Windows x64**, **Google Chrome** с открытой сессией МЭШ и **Codex** или **Claude Code**. Node.js уже в комплекте.
 
-**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.10.0/Mesh-MCP-0.10.0-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
+**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.0/Mesh-MCP-0.11.0-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
 
 <img src="docs/media/clients.png" width="680" alt="Первый шаг мастера Windows с выбором Codex и Claude Code.">
 
@@ -65,7 +63,7 @@ https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
 <details>
 <summary><strong>Как проверить связь и поставить расширение на паузу</strong></summary>
 
-Нажмите значок МЭШ MCP на панели Chrome. Между запросами можно нажать **Пауза**. Выбор сохраняется после перезапуска браузера. Для продолжения нажмите **Возобновить**. На снимках показан пример с тестовым портом.
+Нажмите значок МЭШ MCP на панели Chrome. Между запросами можно нажать **Пауза**. Выбор сохраняется после перезапуска браузера. Для продолжения нажмите **Возобновить**. Адрес сервера и версия расширения доступны в разделе **Подробности**.
 
 <img src="docs/media/connected.png" width="340" alt="Панель подключённого расширения с кнопками «Открыть Дневник» и «Пауза»."> <img src="docs/media/paused.png" width="340" alt="В режиме паузы доступна кнопка «Возобновить».">
 
@@ -77,7 +75,7 @@ https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
 
 - «Покажи расписание на пятницу, время начала уроков и задания».
 - «Найди ЦДЗ с тестами и сгруппируй их по сроку сдачи».
-- «Открой тренировочный тест по физике. Объясни, как читать график. Ответы не вводи и попытку не сдавай».
+- «Открой тренировочный тест. Объясни, как читать график. Ответы не вводи и попытку не сдавай».
 - «Покажи результат последней попытки и помоги разобрать ошибки».
 
 > [!IMPORTANT]
@@ -115,7 +113,7 @@ https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
 <details>
 <summary>Что делать, если клиент не видит расширение?</summary>
 
-Откройте панель расширения. Снимите паузу или нажмите **Повторить сейчас** при потере связи. Попросите клиента вызвать `mesh_status`. [Проверка версий и статуса](docs/installation.md#диагностика)
+Откройте панель расширения. Снимите паузу или нажмите **Повторить** при потере связи. Попросите клиента вызвать `mesh_status`. [Проверка версий и статуса](docs/installation.md#диагностика)
 
 </details>
 
@@ -131,3 +129,10 @@ https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
 [Инструменты MCP](docs/usage.md) · [Безопасность](SECURITY.md) · [История версий](CHANGELOG.md) · [Планы](ROADMAP.md) · [Участие в разработке](CONTRIBUTING.md)
 
 МЭШ MCP — независимый проект. [Лицензия MIT](LICENSE)
+
+<p align="center">
+  <a href="https://github.com/TheLitis/mesh-mcp/releases/latest"><img alt="Последний релиз" src="https://img.shields.io/github/v/release/TheLitis/mesh-mcp?label=release&amp;color=167567"></a>
+  <a href="docs/installation.md"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-345ccb"></a>
+  <a href="https://github.com/TheLitis/mesh-mcp/actions/workflows/checks.yml"><img alt="Проверки Windows" src="https://github.com/TheLitis/mesh-mcp/actions/workflows/checks.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="Лицензия MIT" src="https://img.shields.io/badge/license-MIT-167567"></a>
+</p>
