@@ -1,23 +1,43 @@
-*{box-sizing:border-box}
-body{margin:0;background:#f1f5fa;color:#142747;font:17px/1.5 "Segoe UI",sans-serif}
-main{width:min(720px,94%);margin:clamp(16px,5vh,80px) auto}
-header,div{display:flex;align-items:center;gap:12px}
-header{font-weight:700;font-size:23px;margin:0 0 20px}
-span{margin-left:auto;background:#dfe7f3;border-radius:20px;font-size:14px;padding:6px 14px}
-span.online{background:#c9f3e7;color:#085843}
-section{padding:clamp(20px,4vw,44px);background:white;border:1px solid #dfe6f2;border-radius:22px}
-.tag{color:#3354ce;letter-spacing:2px;font-size:12px;font-weight:700;margin:0}
-h1{font-size:clamp(25px,3vw,34px);line-height:1.2;letter-spacing:-.7px;margin:10px 0}
-ol{padding-left:22px;margin:24px 0}
-li+li{margin-top:12px}
-li::marker{font-weight:700;color:#3354ce}
-a{color:#2746bb;text-underline-offset:3px}
-label{display:block;font-weight:600;margin-bottom:8px}
-input,button{font:inherit;border-radius:10px;padding:12px 16px}
-input{flex:1;min-width:0;border:1px solid #93a6c1}
-button{color:white;background:#304bcb;border:0;cursor:pointer;font-weight:600}
-button:disabled{opacity:.6}
-footer{font-size:14px;color:#455872;margin:22px 10px}
-#info{margin:14px 0 0;color:#9a3026}
-#info:empty{margin:0}
-@media(max-width:520px){div{align-items:stretch;flex-direction:column}header{font-size:17px}span{font-size:12px}}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: #eef3f8; color: #0b152d; font: 16px/1.5 "Segoe UI", sans-serif }
+main { width: min(980px, 94%); margin: clamp(20px,12vh,130px) auto }
+header, .entry { display: flex; align-items: center; gap: 12px }
+header { font-weight: 700; font-size: 22px; margin-bottom: 26px }
+#state { margin-left: auto; background: #dee6f1; font-size: 14px; padding: 6px 15px; border-radius: 20px; color: #394d69 }
+#state.online { background: #b7f4df; color: #085843 }
+section { display: grid; grid-template-columns: 41% 59%; background: white; border-radius: 24px; box-shadow: 0 16px 48px #13284410 }
+.intro, .steps { padding: clamp(24px, 4vw, 46px); min-width: 0 }
+.intro { border-radius: 24px 0 0 24px; background: #0b152d; color: #c4d2ec; font-size: 18px }
+.tag { color: #70efd1; letter-spacing: 2px; text-transform: uppercase; font-size: 12px; font-weight: 700; margin: 0 }
+h1 { font-size: clamp(27px, 3.5vw, 40px); line-height: 1.12; color: white; letter-spacing: -1.2px; margin: 20px 0 }
+svg { width: 100%; display: block; margin-top: 40px }
+.steps { align-self: center }
+h2 { margin: 0; font-size: 26px; letter-spacing: -.5px; line-height: 1.25 }
+#detail:empty, #info:empty { margin: 0 }
+ol { padding: 0; margin: 22px 0 26px; list-style: none }
+li { padding-left: 40px; position: relative; color: #364966 }
+li + li { margin-top: 15px }
+li::before { content: counter(list-item); position: absolute; left: 0; width: 28px; line-height: 28px; border-radius: 50%; text-align: center; background: #c6f9ed; font-weight: 700; color: #075647 }
+a { color: #006858; text-underline-offset: 3px }
+label { display: block; font-weight: 650; margin-bottom: 8px }
+input, button, #diary { font: inherit; border-radius: 10px; padding: 12px 16px }
+input { flex: 1; min-width: 0; border: 1px solid #8494ac }
+button, #diary { color: white; background: #0b152d; border: none; cursor: pointer; font-weight: 600 }
+#diary { display: inline-block; margin-top: 8px; text-decoration: none }
+button:hover, #diary:hover { background: #144858 }
+button:disabled { opacity: .6 }
+:focus-visible { outline: 3px solid #147e73; outline-offset: 3px }
+footer { font-size: 14px; color: #455872; margin: 24px 8px }
+#info { margin: 14px 0 0; color: #9a3026 }
+@media (max-width: 775px) {
+  main { margin-top: 20px }
+  section { display: block }
+  .intro { border-radius: 24px 24px 0 0; font-size: 16px }
+  .intro p { margin-bottom: 0 }
+  svg { display: none }
+  header { gap: 7px; font-size: 17px; margin-bottom: 16px; flex-wrap: wrap }
+  #state { font-size: 12px; padding: 5px 9px }
+  h2 { font-size: 23px }
+}
+@media (max-width: 500px) { .entry { align-items: stretch; flex-direction: column } }

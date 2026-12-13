@@ -6,8 +6,12 @@ import { collectQuestionMedia } from './media.js';
 const endpoint = 'ws://127.0.0.1:48237/mesh';
 const reconnectAlarm = 'mesh-mcp-reconnect';
 const badges = {
-  waiting: { text: '…', color: '#475569', title: 'Ожидает подключения Codex или Claude Code' },
-  connected: { text: 'ON', color: '#166534', title: 'Подключён и готов' },
+  waiting: { text: '…', color: '#475569', title: 'Нет связи с локальным сервером' },
+  connecting: { text: '…', color: '#475569', title: 'Подключение к локальному серверу' },
+  unpaired: { text: '…', color: '#475569', title: 'Требуется одноразовый код' },
+  setup: { text: '!', color: '#b91c1c', title: 'Проверьте установку' },
+  paused: { text: 'II', color: '#72551b', title: 'На паузе' },
+  connected: { text: 'ON', color: '#086958', title: 'Подключён и готов' },
   running: { text: 'RUN', color: '#1d4ed8', title: 'Выполняет запрос в МЭШ' },
   error: { text: '!', color: '#b91c1c', title: 'Ошибка. Подробности в ответе MCP' },
 };
@@ -22,7 +26,9 @@ const routes = {
   Задания: 'https://school.mos.ru/diary/homeworks/homeworks',
 };
 let socket;
-let connecting = false;
+let connectionState;
+let activity;
+let pausing = false;
 let tabId;
 let diaryTabId;
 let savedWorkspace;
@@ -166,6 +172,7 @@ async function reuseQuiz(launched) {
 }
 
 function showBadge(state, next) {
+  connectionState = state;
   clearTimeout(badgeTimer);
   const { text, color, title } = badges[state];
   void chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
@@ -797,42 +804,38 @@ async function connectionSettings() {
   return response.json();
 }
 
-async function connect() {
-  if (socket || connecting) return;
-  connecting = true;
-  let token;
-  try {
-    ({ token } = await connectionSettings());
-  } finally {
-    connecting = false;
-  }
-  if (storeBuild && !token) {
-    showBadge('waiting');
-    return;
-  }
+function connect(token) {
+  showBadge('connecting');
   const current = new WebSocket(endpoint);
   socket = current;
   let keepalive;
+  const deadline = setTimeout(() => current.close(), 6000);
   current.addEventListener('open', () => current.send(JSON.stringify({ token, version: chrome.runtime.getManifest().version })));
   current.addEventListener('close', () => {
+    clearInterval(keepalive);
+    clearTimeout(deadline);
+    if (socket !== current) return;
     socket = undefined;
     readers.clear();
     snapshot = undefined;
-    clearInterval(keepalive);
     showBadge('waiting');
     // Fast reconnection after a bridge update. The alarm remains the long-term fallback.
-    if (current.wasConnected) setTimeout(() => void restoreReconnect().catch(() => {}), 1000);
+    if (current.wasConnected) setTimeout(reconnect, 1000);
   });
   current.addEventListener('message', async event => {
+    if (socket !== current || pausing) return;
     const frame = JSON.parse(event.data);
-    if (frame.connected) {
+    if (frame.connected && !current.wasConnected) {
+      clearTimeout(deadline);
       current.wasConnected = true;
       showBadge('connected');
       keepalive = setInterval(() => current.send('{"ping":true}'), 20000);
       return;
     }
-    if (frame.pong || busy) return;
+    if (!current.wasConnected || frame.pong || busy) return;
     busy = true;
+    activity = ['read', 'open', 'section', 'answer', 'answerQuestion', 'finish', 'openLibraryMaterial']
+      .includes(frame.method) ? frame.method : 'request';
     showBadge('running');
     const { id } = frame;
     let failed = false;
@@ -844,6 +847,7 @@ async function connect() {
       if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id, error: error.message }));
     } finally {
       busy = false;
+      activity = undefined;
       if (socket === current && current.readyState === WebSocket.OPEN) {
         if (failed) showBadge('error', 'connected');
         else showBadge('connected');
@@ -852,51 +856,88 @@ async function connect() {
   });
 }
 
-async function enableReconnect() {
+// Serialize alarm, startup and popup changes, including asynchronous storage writes.
+let pendingConnection = Promise.resolve();
+function restoreReconnect(command) {
+  const update = pendingConnection.then(() => updateConnection(command));
+  pendingConnection = update.catch(() => { if (!socket) showBadge('setup'); });
+  return update;
+}
+
+async function updateConnection(command) {
+  if (command === 'pause') {
+    // Never cut an in-flight operation off from its result.
+    if (busy) return;
+    pausing = true;
+    try {
+      await chrome.storage.local.set({ enabled: false });
+      socket?.close();
+      socket = undefined;
+      readers.clear();
+      snapshot = undefined;
+      showBadge('paused');
+      await chrome.alarms.clear(reconnectAlarm);
+    } finally {
+      pausing = false;
+    }
+    return;
+  }
+  const { enabled } = await chrome.storage.local.get('enabled');
+  if (enabled === false && command !== 'resume') {
+    showBadge('paused');
+    return;
+  }
+  if (command === 'activate' || command === 'resume') {
+    // Chrome grants activeTab on toolbar click. Resolve the tab here, never from message data.
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!busy && meshUrl.test(tab?.url ?? '')) {
+      tabId = tab.id;
+      readers.clear();
+      snapshot = undefined;
+    }
+    if (!enabled) await chrome.storage.local.set({ enabled: true });
+  }
+  if (socket) return;
+  const { token, autoConnect } = await connectionSettings();
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    showBadge(storeBuild ? 'unpaired' : 'setup');
+    return;
+  }
+  if (!enabled && !autoConnect && !command) {
+    showBadge('waiting');
+    return;
+  }
   if (!await chrome.alarms.get(reconnectAlarm)) {
     await chrome.alarms.create(reconnectAlarm, { periodInMinutes: 0.5 });
   }
-  if (!socket) showBadge('waiting');
-  await connect();
+  connect(token);
 }
 
-async function restoreReconnect() {
-  const { enabled } = await chrome.storage.local.get('enabled');
-  const autoConnect = enabled ?? ((await connectionSettings()).autoConnect === true);
-  if (autoConnect) await enableReconnect();
+function reconnect() {
+  void restoreReconnect().catch(() => {});
 }
 
-chrome.runtime.onStartup.addListener(() => { void restoreReconnect().catch(() => {}); });
+chrome.runtime.onStartup.addListener(reconnect);
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (storeBuild && reason === 'install') void chrome.runtime.openOptionsPage();
-  void restoreReconnect().catch(() => {});
+  reconnect();
 });
-if (storeBuild) {
-  chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.url !== chrome.runtime.getURL('connect.html') || message?.type !== 'status') return false;
-    reply({ connected: Boolean(socket?.wasConnected) });
-    return false;
-  });
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.storeToken) return;
-    if (socket) socket.close();
-    if (changes.storeToken.newValue) void enableReconnect();
-  });
-}
 chrome.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name === reconnectAlarm) void restoreReconnect().catch(() => {});
+  if (alarm.name === reconnectAlarm) reconnect();
 });
-chrome.action.onClicked.addListener(tab => {
-  if (storeBuild && !socket?.wasConnected) {
-    void chrome.runtime.openOptionsPage();
-    return;
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  const popup = sender.url === chrome.runtime.getURL('popup.html');
+  const options = storeBuild && sender.url === chrome.runtime.getURL('connect.html');
+  const type = message?.type;
+  if (!(popup && ['activate', 'status', 'pause', 'resume'].includes(type)) &&
+      !(options && ['status', 'resume'].includes(type))) return false;
+  const status = () => reply({ state: connectionState, activity });
+  if (type === 'status' && connectionState) {
+    status();
+    return false;
   }
-  if (!busy && meshUrl.test(tab.url ?? '')) {
-    tabId = tab.id;
-    readers.clear();
-    snapshot = undefined;
-  }
-  void chrome.storage.local.set({ enabled: true }).then(enableReconnect).catch(() => {
-    showBadge('error', 'waiting');
-  });
+  restoreReconnect(type === 'status' ? undefined : type).then(status, () => reply({ state: 'setup' }));
+  return true;
 });

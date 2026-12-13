@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -19,12 +19,14 @@ test('рабочая вкладка привязана к документу и 
   });
   await mkdir(extension);
   // No connection.json, autostart, or live bridge in this isolated profile.
-  for (const file of ['manifest.json', 'dom.js', 'assessment.js', 'media.js', 'launch.js']) {
+  await cp(new URL('../extension/icons/', import.meta.url), join(extension, 'icons'), { recursive: true });
+  for (const file of ['manifest.json', 'dom.js', 'assessment.js', 'media.js', 'launch.js', 'popup.html', 'popup.js', 'popup.css']) {
     await copyFile(new URL('../extension/' + file, import.meta.url), join(extension, file));
   }
   const source = await readFile(new URL('../extension/worker.js', import.meta.url), 'utf8');
   await writeFile(join(extension, 'worker.js'), source + `
 globalThis.readFixture = () => read({ includeImages: true });
+globalThis.selectedFixture = () => tabId;
 globalThis.cropFixture = cropQuestion;
 globalThis.claim = async url => {
   const [tab] = await chrome.tabs.query({ url });
@@ -109,6 +111,15 @@ globalThis.counts = () => dispatch({ method: 'tabCounts', args: {} });
   assert.equal(replaced.isClosed(), false, 'Вкладка с чужим сайтом остаётся открытой');
   const { events } = await worker.evaluate(() => counts());
   assert.ok(events.created >= 3 && events.activated >= 3 && events.removed >= 1);
+  // Opening the real toolbar popup must still select the active test for media reads.
+  assert.notEqual(await worker.evaluate(() => selectedFixture()), id);
+  assert.equal(await worker.evaluate(async expected => {
+    await chrome.action.openPopup();
+    for (let i = 0; i < 50 && selectedFixture() !== expected; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return selectedFixture();
+  }, id), id);
 });
 
 test('при запуске перехватывается только ожидаемый переход, ввод пользователя отменяет ожидание', chromeOnly, async t => {

@@ -20,6 +20,15 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   });
   const dir = await buildStore(temp);
   assert.ok(!(await readdir(dir)).includes('connection.json'));
+  const manifest = JSON.parse(await readFile(join(dir,'manifest.json'),'utf8'));
+  assert.equal(manifest.key, undefined);
+  assert.ok(manifest.permissions.includes('activeTab'));
+  assert.equal(manifest.action.default_popup, 'popup.html');
+  for (const [size, file] of Object.entries(manifest.icons)) {
+    const bytes = await readFile(join(dir,file));
+    assert.equal(bytes.readUInt32BE(16), Number(size));
+    assert.equal(bytes.readUInt32BE(20), Number(size));
+  }
   const token = await readToken();
   await writeFile(config, JSON.stringify({ token }));
   bridge = await startBridge(0, config);
@@ -51,6 +60,11 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   for (let i = 0; i < 150 && !findOptions(); i++) await sleep(100);
   const page = findOptions();
   assert.ok(page, 'The install handler did not open the connection page');
+  await page.getByText('Нужен код', {exact:true}).waitFor();
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height:800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   await page.locator('#code').fill(expired);
   await page.locator('button').click();
   await page.getByText(/Не удалось подключиться/).waitFor({timeout:6000});
@@ -71,5 +85,33 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   const again = findOptions() ?? await context.newPage();
   if (again.url() !== options) await again.goto(options, { waitUntil: 'commit' });
   await again.getByText('Подключено',{exact:true}).waitFor({timeout:8000});
+  assert.ok((await status()).browserConnected);
+
+  const panel = async () => {
+    const popup = await context.newPage();
+    await popup.setViewportSize({ width:376, height:600 });
+    await popup.goto(new URL('popup.html',options).href);
+    return popup;
+  };
+  const popup = await panel();
+  await popup.getByRole('heading', { name:'Подключено' }).waitFor({timeout:5000});
+  assert.equal(await popup.locator('#address').textContent(), '127.0.0.1:' + port);
+  assert.ok(await popup.evaluate(() => document.body.scrollHeight <= 600 && document.body.scrollWidth <= 376));
+  assert.equal(await popup.locator('#version').textContent(), 'v' + manifest.version);
+  assert.equal(await popup.locator('#diary').getAttribute('href'), 'https://school.mos.ru/diary/schedules');
+  assert.ok(!(await popup.locator('body').textContent()).includes(stored.storePair.token));
+  // Only the toolbar panel can pause. The pairing page gets read and resume only.
+  await again.evaluate(() => chrome.runtime.sendMessage({type:'pause'}).catch(() => undefined));
+  assert.ok((await status()).browserConnected);
+  await popup.getByRole('button', { name:'Пауза' }).press('Enter');
+  await again.getByText('На паузе',{exact:true}).waitFor({timeout:5000});
+  assert.equal((await status()).browserConnected,false);
+  await context.close();
+  context = await launch();
+  const reopened = await panel();
+  await reopened.getByRole('heading', { name:'На паузе' }).waitFor({timeout:5000});
+  assert.equal((await status()).browserConnected,false);
+  await reopened.getByRole('button', { name:'Возобновить' }).click();
+  await reopened.getByRole('heading', { name:'Подключено' }).waitFor({timeout:5000});
   assert.ok((await status()).browserConnected);
 });

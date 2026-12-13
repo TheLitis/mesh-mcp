@@ -5,20 +5,46 @@
 <title>Подключение · МЭШ MCP</title>
 <link rel="stylesheet" href="connect.css">
 <main>
-<header><img width="56" height="56" src="icon128.png" alt=""> МЭШ MCP <span id="state" role="status">Проверяем связь</span></header>
+<header>
+  <img width="40" height="40" src="icons/icon48.png" alt=""> МЭШ MCP
+  <span id="state" role="status">Проверяем связь</span>
+</header>
 <section>
-<p class="tag">CHROME &nbsp; / &nbsp; WINDOWS</p>
-<h1>Подключение к компьютеру</h1>
-<p>Расширение связывает Дневник МЭШ в этом профиле Chrome с Codex или Claude Code через локальный сервер.</p>
-<ol>
-<li>Установите <a href="https://github.com/TheLitis/mesh-mcp/releases/latest" target="_blank" rel="noopener noreferrer">пакет МЭШ MCP</a> для Windows. Если раньше вы загружали расширение из папки, отключите ту копию.</li>
-<li>Запустите <b>Pair.cmd</b> из распакованного архива. Код действует две минуты. Вводите его только здесь.</li>
-</ol>
-<form>
-<label for="code">Одноразовый код</label>
-<div><input required id="code" type="password" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" placeholder="Вставьте код из Pair.cmd"><button>Подключить</button></div>
-</form>
-<p id="info" role="alert"></p>
+  <div class="intro">
+    <p class="tag">Chrome &nbsp; / &nbsp; Windows</p>
+    <h1>Подключение к компьютеру</h1>
+    <p>Свяжите этот профиль Chrome с локальным сервером для Codex или Claude Code.</p>
+    <svg viewBox="0 0 320 88" aria-hidden="true">
+      <g fill="none" stroke="#70efd1" stroke-width="2">
+        <circle cx="160" cy="44" r="42" stroke-dasharray="1 5"/>
+        <circle cx="160" cy="44" r="31" opacity=".45"/>
+        <path stroke-dasharray="4 5" d="M56 44h73m62 0h73"/>
+        <rect x="4" y="25" width="50" height="38" rx="6"/><path d="M4 35h50M12 30h2m4 0h2"/>
+        <rect x="266" y="26" width="50" height="33" rx="5"/><path d="M291 59v8m-14 0h28"/>
+      </g>
+      <rect x="138" y="22" width="44" height="44" rx="12" fill="#70efd1"/>
+      <path d="M147 53V35l13 12 13-12v18" stroke="#101c37" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>
+  <div class="steps">
+    <h2 id="heading">Проверяем связь</h2>
+    <p id="detail"></p>
+    <div id="pairing" hidden>
+      <ol>
+        <li>Скачайте <a href="https://github.com/TheLitis/mesh-mcp/releases/latest" target="_blank" rel="noopener noreferrer">пакет для Windows</a> и запустите <b>Install.cmd</b>. Отключите распакованную копию расширения, если она есть.</li>
+        <li>Запустите <b>Pair.cmd</b> из папки пакета. Введите код здесь в течение двух минут.</li>
+      </ol>
+      <form>
+        <label for="code">Одноразовый код</label>
+        <div class="entry">
+          <input required id="code" type="password" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" placeholder="Код из Pair.cmd" aria-describedby="info">
+          <button>Подключить</button>
+        </div>
+      </form>
+    </div>
+    <p id="info" role="alert"></p>
+    <a id="diary" href="https://school.mos.ru/diary/schedules" target="_blank" rel="noopener noreferrer" hidden>Открыть Дневник ↗</a>
+  </div>
 </section>
 <footer>Клиент может прочитать расписание и задания, заполнить и отправить ответы. Данные могут передаваться модели. <a href="https://github.com/TheLitis/mesh-mcp/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Конфиденциальность</a></footer>
 </main>
