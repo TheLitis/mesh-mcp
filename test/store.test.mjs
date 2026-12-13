@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { buildStore } from '../scripts/build-store.mjs';
@@ -44,8 +45,12 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   const options = new URL('connect.html', worker.url()).href;
   // The install handler opens this page itself. Navigating another blank
   // tab concurrently can race Chrome's openOptionsPage().
-  const page = context.pages().find(tab => tab.url() === options) ??
-    await context.waitForEvent('page', {predicate: tab => tab.url() === options, timeout: 8000});
+  // Chrome can reuse its initial tab and emit no new 'page' event. Inspect
+  // committed URLs, including tabs which were blank at creation time.
+  const findOptions = () => context.pages().find(tab => tab.url() === options);
+  for (let i = 0; i < 150 && !findOptions(); i++) await sleep(100);
+  const page = findOptions();
+  assert.ok(page, 'The install handler did not open the connection page');
   await page.locator('#code').fill(expired);
   await page.locator('button').click();
   await page.getByText(/Не удалось подключиться/).waitFor({timeout:6000});
