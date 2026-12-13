@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(max-width: 920px)" srcset="docs/media/banner-mobile.png">
-    <img src="docs/media/banner.png" alt="МЭШ mcp — все задания в одном чате с Codex или Claude Code">
+    <img src="docs/media/banner.png" alt="МЭШ mcp — все задания в одном чате с Codex или Claude Code. Что задали на завтра?">
   </picture>
 </h1>
 
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.1/Mesh-MCP-0.11.1-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ mcp 0.11.1 для Windows x64 в формате ZIP"></a>
+  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ mcp 0.12.0 для Windows x64 в формате ZIP"></a>
   <br>
   <a href="#установка">Установка</a> · <a href="#тесты">Тесты</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="docs/demos.md">Все видео</a>
 </p>
@@ -31,9 +31,9 @@
 
 Встроенный тест можно открыть из Дневника, разобрать вопрос с рисунком, заполнить ответы и проверить балл. Набор действий зависит от [формата задания](docs/assessment-formats.md).
 
-https://github.com/user-attachments/assets/2e73e166-8b8c-4198-8016-e6da542106a7
+https://github.com/user-attachments/assets/5a1af7dd-6f69-43a7-9efd-1c28311c6e87
 
-**36 секунд от карточки до результата.** В начале показан пример запроса. Для записи в реальной МЭШ повторно внесены ответы прошлой попытки. Видео ускорено. [По эпизодам](docs/demos.md#тесты) · [Замеры без готовых ответов](#результаты-проверок)
+**За 30 секунд от запроса до балла.** В ролике использованы кадры реального теста с ответами из прошлой попытки. Запрос и схема сопоставления воссозданы для наглядности. [По эпизодам](docs/demos.md#тесты) · [Замеры без готовых ответов](#результаты-проверок)
 
 ## Работа в фоне
 
@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/2e73e166-8b8c-4198-8016-e6da542106a7
 
 Понадобятся **Windows x64**, **Google Chrome** с открытой сессией МЭШ и **Codex** или **Claude Code**. Node.js уже в комплекте.
 
-**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.1/Mesh-MCP-0.11.1-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
+**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
 
 <img src="docs/media/clients.png" width="680" alt="Первый шаг мастера Windows с выбором Codex и Claude Code.">
 

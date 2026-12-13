@@ -10,7 +10,7 @@ export async function buildStore(out) {
   await mkdir(join(pkg, 'icons'));
   // An allowlist deliberately excludes the installed profile's connection.json.
   for (const file of ['dom.js', 'worker.js', 'assessment.js', 'launch.js', 'media.js',
-    'sky.png', 'popup.html', 'popup.js', 'popup.css', 'icons/icon16.png', 'icons/icon32.png',
+    'sky.png', 'horizon.png', 'popup.html', 'popup.js', 'popup.css', 'icons/icon16.png', 'icons/icon32.png',
     'icons/icon48.png', 'icons/icon128.png', 'icons/brand.png']) {
     await copyFile(join(root, 'extension', file), join(pkg, file));
   }
@@ -38,7 +38,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const page = await context.newPage();
     await page.goto(new URL('connect.html', worker.url()).href);
     await page.getByText('Нужен код', { exact: true }).waitFor();
-    await page.screenshot({ path: join(out, 'setup.png') });
+    await page.screenshot({ path: join(out, 'setup.png'), animations: 'disabled' });
     const promo = await context.newPage();
     await promo.setViewportSize({ width: 440, height: 280 });
     const mark = await readFile(join(root, 'docs/media/wordmark.svg'), 'utf8');
