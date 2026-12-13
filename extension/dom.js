@@ -141,12 +141,20 @@ export async function meshDom(method, args) {
     const rect = isMatch || (args.includeImages || args.includeGeometry) && visualChoice ? element.getBoundingClientRect() : undefined;
     const cell = table ? element.closest('td, [role=cell]') : undefined;
     const rowLabel = cell && normalize(cell.parentElement.firstElementChild?.innerText);
-    const dropdown = cell && cell !== cell.parentElement.firstElementChild &&
+    const column = cell?.closest('table')?.tHead?.rows[0]?.cells[cell.cellIndex];
+    const fieldLabel = cell && [cell !== cell.parentElement.firstElementChild && rowLabel,
+      normalize(column?.innerText)].filter(Boolean).join(' · ');
+    const nativeField = element.matches('input,textarea,select') || element.isContentEditable;
+    const dropdown = cell && !nativeField && !choices.includes(kind) &&
+      cell !== cell.parentElement.firstElementChild &&
+      !element.querySelector('input,textarea,select,[contenteditable=true],[role=combobox],[aria-haspopup=listbox]') &&
       (kind === 'combobox' || element.hasAttribute('aria-haspopup') ||
-        element.hasAttribute('aria-expanded') || element === cell ||
+        element.hasAttribute('aria-expanded') || (element === cell &&
+          /^(?:Ответ не указан[.…]*)?$/iu.test(normalize(cell.innerText))) ||
         getComputedStyle(element).cursor === 'pointer');
     const label = [
-      dropTarget ? timelineDate(element) : '', element.getAttribute('aria-label'), labelled, formLabel, element.innerText,
+      dropTarget ? timelineDate(element) : '', element.getAttribute('aria-label'), labelled, formLabel,
+      nativeField ? fieldLabel : '', element.innerText,
       element.getAttribute('placeholder'), element.title, kind === 'submit' ? element.value : '',
       dropdown ? rowLabel : '', isMatch ? element.getAttribute('alt') : '',
       isMatch ? element.querySelector('img')?.getAttribute('alt') : '',
@@ -170,7 +178,7 @@ export async function meshDom(method, args) {
         (/^Ответ не указан[.…]*$/iu.test(label) || element.matches('[aria-haspopup=listbox]')))) &&
         !['select', 'option'].includes(kind) ? 'combobox' : kind,
       editable, options, selected: checked === true || checked === 'true',
-      disabled: element.matches(':disabled') || Boolean(input?.disabled) ||
+      disabled: element.matches(':disabled,[aria-readonly=true]') || Boolean(input?.disabled || element.readOnly) ||
         element.getAttribute('aria-disabled') === 'true',
       dialog: Boolean(element.closest('dialog, [role=dialog], [role=alertdialog]')),
       href: anchor?.href, opensTab: anchor?.target === '_blank',
@@ -464,19 +472,23 @@ export async function meshDom(method, args) {
     }
     // Text gaps can remount all inputs after a keystroke. Rebind only when
     // every field still has the same role, label and position in the question.
-    const fields = snapshot.entries.filter(entry => entry.data.editable);
+    const isField = entry => entry.data?.editable || entry.data?.options;
+    const sameOptions = (before, after) => before?.length === after?.length &&
+      (!before || before.every((option, i) => option.label === after[i].label && option.index === after[i].index));
+    const fields = snapshot.entries.filter(isField);
     const rebindFields = () => {
       const live = Array.from(document.querySelectorAll(selector)).filter(targetVisible)
-        .map(element => ({ element, data: describe(element) })).filter(entry => entry.data?.editable);
+        .map(element => ({ element, data: describe(element) })).filter(isField);
       if (live.length !== fields.length || !live.every(({ element, data }, i) =>
         data.kind === fields[i].data.kind && data.label === fields[i].data.label &&
+        data.disabled === fields[i].data.disabled && sameOptions(fields[i].data.options, data.options) &&
         (!fields[i].element.isConnected || fields[i].element === element))) return false;
       fields.forEach((field, i) => { field.element = live[i].element; });
       return true;
     };
     const confirmed = ({ index, value }) => {
       const entry = snapshot.entries[index];
-      if (!entry.element.isConnected && (!entry.data.editable || !rebindFields())) return false;
+      if (!entry.element.isConnected && (!isField(entry) || !rebindFields())) return false;
       const { element, data } = entry;
       if (data.options) {
         const expected = data.options.find(option => option.label === value);
@@ -740,7 +752,7 @@ export async function meshDom(method, args) {
           verified.push(answer);
         } else {
           const entry = snapshot.entries[answer.index];
-          if (entry.data.editable && !entry.element.isConnected && !rebindFields()) {
+          if (isField(entry) && !entry.element.isConnected && !rebindFields()) {
             return finish(applied, false, false, 'Состав полей изменился. Прочитайте текущий вопрос.');
           }
           await apply(answer);
