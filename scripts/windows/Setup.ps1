@@ -59,7 +59,7 @@ function Start-MeshBridge([string] $Executable, [string] $ExpectedVersion) {
             try { $state = Get-BridgeStatus } catch { continue }
             if ($state.protocol -eq 1 -and $state.pid -eq $bridge.Id -and $state.version -eq $ExpectedVersion) {
                 if ($state.browserConnected -and $state.extensionVersion -ne $ExpectedVersion) {
-                    Write-Warning 'Перезагрузите расширение «МЭШ MCP» в Chrome.'
+                    Write-Warning 'Перезагрузите расширение «МЭШ mcp» в Chrome.'
                 }
                 return $bridge
             }

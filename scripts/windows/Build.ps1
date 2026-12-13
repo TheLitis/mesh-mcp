@@ -90,6 +90,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo "extension\$file") -Destination $extension
     }
     $icons = New-Item -ItemType Directory -Path (Join-Path $extension 'icons')
+    Copy-Item -LiteralPath (Join-Path $repo "extension\icons\brand.png") -Destination $icons.FullName
     foreach ($size in @(16,32,48,128)) {
         Copy-Item -LiteralPath (Join-Path $repo "extension\icons\icon$size.png") -Destination $icons.FullName
     }

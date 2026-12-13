@@ -1,4 +1,4 @@
-# Разработка МЭШ MCP
+# Разработка МЭШ mcp
 
 Для разработки нужны Node.js 22 или новее и npm. Тесты расширения используют отдельный Chromium и работают с локальными примерами страниц.
 
@@ -30,7 +30,7 @@ codex mcp add mesh -- $meshNode $meshServer
 claude mcp add --scope user --transport stdio mesh -- $meshNode $meshServer
 ```
 
-В Chrome загрузите папку `extension` через `chrome://extensions` и один раз нажмите значок «МЭШ MCP». Для перезагрузки подключённого расширения используйте `npm run reload:extension`.
+В Chrome загрузите папку `extension` через `chrome://extensions` и один раз нажмите значок «МЭШ mcp». Для перезагрузки подключённого расширения используйте `npm run reload:extension`.
 
 <details>
 <summary>Альтернативные режимы подключения</summary>

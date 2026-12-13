@@ -57,7 +57,7 @@ export async function connectChromeExtension() {
   }
   const browser = await chromium.connectOverCDP(endpoint.href, {
     headers: {
-      'x-playwright-extension-client-name': 'МЭШ MCP',
+      'x-playwright-extension-client-name': 'МЭШ mcp',
       'x-playwright-extension-tab-group': 'false',
     },
     timeout: 55_000,
@@ -82,7 +82,7 @@ async function connectedContext(browser) {
     },
     once: (event, listener) => browser.once(event === 'close' ? 'disconnected' : event, listener),
     close: async () => {
-      await Promise.allSettled([...ownedPages].map(page => page.close({ reason: 'МЭШ MCP отключён' })));
+      await Promise.allSettled([...ownedPages].map(page => page.close({ reason: 'МЭШ mcp отключён' })));
       await browser.close();
     },
   };

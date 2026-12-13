@@ -177,7 +177,7 @@ function showBadge(state, next) {
   const { text, color, title } = badges[state];
   void chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
   void chrome.action.setBadgeText({ text }).catch(() => {});
-  void chrome.action.setTitle({ title: 'МЭШ MCP · ' + title }).catch(() => {});
+  void chrome.action.setTitle({ title: 'МЭШ mcp · ' + title }).catch(() => {});
   if (next) badgeTimer = setTimeout(() => showBadge(next), 4000);
 }
 

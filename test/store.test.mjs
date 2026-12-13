@@ -29,6 +29,10 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
     assert.equal(bytes.readUInt32BE(16), Number(size));
     assert.equal(bytes.readUInt32BE(20), Number(size));
   }
+  for (const asset of ['brand.png', 'icons/brand.png']) {
+    const png = await readFile(join(dir, asset));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [960, 200]);
+  }
   const token = await readToken();
   await writeFile(config, JSON.stringify({ token }));
   bridge = await startBridge(0, config);

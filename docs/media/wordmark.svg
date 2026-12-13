@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="100" viewBox="0 0 480 100">
+  <defs>
+    <linearGradient id="ocean" x1="0" y1="0" x2="0.74" y2="1">
+      <stop stop-color="#418dff"/>
+      <stop offset=".54" stop-color="#2152ea"/>
+      <stop offset="1" stop-color="#1938ad"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".84" y2="1">
+      <stop stop-color="#b2fff1"/>
+      <stop offset="1" stop-color="#38eaca"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="98" height="98" rx="26" fill="url(#ocean)" stroke="#74a3ff" stroke-width="1.5"/>
+  <path fill="#91baff" d="M17 28 37 43 29 75 13 80Z"/>
+  <path fill="#fff" d="M17 28 51 42 86 15 45 67Z"/>
+  <path fill="#0c288f" d="M45 67 86 15 61 80Z"/>
+  <path fill="url(#fold)" d="M86 15 77 73 59 81 62 54 45 67Z"/>
+<g fill="#ffffff">
+  <path d="M124 73V25h13l14 24 14-24h13v48h-12V45l-12 20h-6l-12-20v28z"/>
+  <path d="M185 39q6-15 23-15c15 0 25 10 25 25s-10 25-25 25q-17 0-23-15l11-3q3 7 12 7c7 0 11-4 12-9h-18V44h18q-3-9-12-9-8 0-12 7z"/>
+  <path d="M240 25h12v37h12V25h12v37h12V25h12v48h-60Z"/>
+</g>
+<g fill="#70efd1" fill-rule="evenodd">
+  <path d="M324 73V37h11v4q4-5 11-5 8 0 11 6 5-6 13-6 13 0 13 15v22h-12V53q0-7-5-7-7 0-7 9v18h-11V53q0-7-6-7-6 0-6 9v18z"/>
+  <path d="M427 48l-10 4q-2-6-8-6-8 0-8 9t8 9q6 0 8-6l10 4q-5 12-18 12c-12 0-20-8-20-19s8-19 20-19q13 0 18 12z"/>
+  <path d="M433 86V37h11v4q4-5 12-5c10 0 17 8 17 19s-7 19-17 19q-7 0-11-5v17zm11-31a8.6 9 0 1 0 17.2 0 8.6 9 0 1 0-17.2 0Z"/>
+</g>
+</svg>

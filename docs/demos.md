@@ -1,4 +1,4 @@
-# МЭШ MCP в работе
+# МЭШ mcp в работе
 
 [Дневник](#дневник) · [Фоновый режим](#фоновый-режим) · [Тесты](#тесты) · [Вернуться к установке](../README.md#установка)
 
@@ -6,7 +6,7 @@
 
 > Что задали на завтра? Сгруппируй по предметам и убери повторы.
 
-https://github.com/user-attachments/assets/638e85c6-1f86-4df0-909c-efdb02214986
+https://github.com/user-attachments/assets/5abdb608-8867-474b-a664-f529e3b42721
 
 **9,6 с · 1920 × 1080 · 60 кадров/с** · [Статичный кадр](../assets/motion/diary.png)
 
@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/638e85c6-1f86-4df0-909c-efdb02214986
 
 > Покажи расписание и домашнюю работу.
 
-https://github.com/user-attachments/assets/9bf52178-9e04-4cd3-b544-b4fe13378c8e
+https://github.com/user-attachments/assets/8962546e-0dea-43e7-9ef6-7743adf05235
 
 **9,6 с · 1920 × 1080 · 60 кадров/с** · [Статичный кадр](../assets/motion/tabs.png)
 
@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/9bf52178-9e04-4cd3-b544-b4fe13378c8e
 
 ## Тесты
 
-https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
+https://github.com/user-attachments/assets/2e73e166-8b8c-4198-8016-e6da542106a7
 
 **36 с · 1440 × 810 · 30 кадров/с** · [Поддерживаемые форматы](assessment-formats.md)
 

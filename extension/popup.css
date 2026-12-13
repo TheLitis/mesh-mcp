@@ -16,16 +16,13 @@ body:is([data-state="error"], [data-state="setup"], [data-state="waiting"]) { --
 body:is([data-state="running"], [data-state="connecting"]) { --signal: #2859e7 }
 header {
   height: 148px;
-  background: linear-gradient(135deg,#0617379c,transparent 58%), url("sky.png") center 48% / cover #143684;
-  display: flex;
+  background:
+    linear-gradient(90deg, #0b2052 17%, transparent 52%),
+    radial-gradient(ellipse at top left, #071c49 23%, transparent 66%),
+    url("sky.png") right 48% / 83% auto no-repeat #0b2052;
   padding: 18px var(--pad);
-  gap: 9px;
-  font-weight: 700;
-  letter-spacing: -.4px;
-  font-size: 17px;
-  line-height: 27px;
-  color: white;
 }
+header img { display: block }
 main { padding: 0 var(--pad) }
 h1 {
   margin: 0;
@@ -91,15 +88,16 @@ footer a:hover { color: #194dcf; text-decoration: underline }
 #notice:not(:empty) { margin-top: 12px; color: #b22f39 }
 @media (max-width: 343px) {
   body { --pad: 16px }
-  header { height: 135px; padding-block: 12px; font-size: 15px }
-  header img { width: 23px; height: 23px }
+  header { height: 135px; padding-block: 12px; background-size: auto, auto, max(83%, 258px) auto }
+  header img { width: 120px; height: 25px }
   h1 { font-size: 22px }
   button, .primary { padding-inline: 10px }
   footer { gap: 12px }
 }
 @media (max-width: 303px) {
   body { --pad: 14px; font-size: 13px }
-  header { height: 117px; font-size: 14px; line-height: 22px }
+  header { height: 117px; background-size: auto, auto, max(86%, 211px) max(117px, 45vw) }
+  header img { width: 106px; height: auto }
   .actions { flex-direction: column; align-items: stretch }
   .primary { flex: none }
   footer { gap: 8px; flex-wrap: wrap }

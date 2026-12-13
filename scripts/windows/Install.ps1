@@ -16,7 +16,7 @@ function Write-SetupStep([int]$Percent, [string]$Label) {
 }
 . (Join-Path $PSScriptRoot 'Setup.ps1')
 try {
-    if ($Uninstall) { Write-Host 'Удаление МЭШ MCP' } else { Write-Host 'Установка МЭШ MCP' }
+    if ($Uninstall) { Write-Host 'Удаление МЭШ mcp' } else { Write-Host 'Установка МЭШ mcp' }
     Write-SetupStep 8 'Проверяем содержимое архива'
     $payload = Join-Path $PSScriptRoot 'payload'
     $runtimeSrc = Get-ChildItem -LiteralPath (Join-Path $payload 'runtime') -Directory | Select-Object -First 1
@@ -50,7 +50,7 @@ try {
     if ((Test-Path -LiteralPath $runtimeRoot) -and ((Get-Item -LiteralPath $runtimeRoot).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Ожидался обычный каталог runtime.'
     }
-    if ($Uninstall -and !$hadApp) { Write-Host 'МЭШ MCP уже удалён.'; return }
+    if ($Uninstall -and !$hadApp) { Write-Host 'МЭШ mcp уже удалён.'; return }
     if (!$SkipStartup) { $priorStartup = Get-MeshStartup }
 
     $existing = if (Test-Path -LiteralPath $connection -PathType Leaf) {
@@ -159,7 +159,7 @@ try {
                 Remove-SetupDirectory $folder.FullName $runtimeRoot $folder.Name
             }
         }
-        Write-Host 'МЭШ MCP удалён. Удалите расширение через chrome://extensions. Профиль Chrome сохранён.'
+        Write-Host 'МЭШ mcp удалён. Удалите расширение через chrome://extensions. Профиль Chrome сохранён.'
         return
     }
     if (!$SkipBrowser) {

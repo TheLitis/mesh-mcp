@@ -1,17 +1,17 @@
 <h1 align="center">
   <picture>
     <source media="(max-width: 920px)" srcset="docs/media/banner-mobile.png">
-    <img src="docs/media/banner.png" alt="МЭШ MCP — все задания в одном чате с Codex или Claude Code">
+    <img src="docs/media/banner.png" alt="МЭШ mcp — все задания в одном чате с Codex или Claude Code">
   </picture>
 </h1>
 
 <p align="center">
   <strong>Расписание, домашние задания и тесты по разным предметам.</strong><br>
-  МЭШ MCP связывает Codex и Claude Code с вашим Дневником через Chrome.
+  МЭШ mcp связывает Codex и Claude Code с вашим Дневником через Chrome.
 </p>
 
 <p align="center">
-  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.0/Mesh-MCP-0.11.0-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ MCP 0.11.0 для Windows x64 в формате ZIP"></a>
+  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.1/Mesh-MCP-0.11.1-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ mcp 0.11.1 для Windows x64 в формате ZIP"></a>
   <br>
   <a href="#установка">Установка</a> · <a href="#тесты">Тесты</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="docs/demos.md">Все видео</a>
 </p>
@@ -31,7 +31,7 @@
 
 Встроенный тест можно открыть из Дневника, разобрать вопрос с рисунком, заполнить ответы и проверить балл. Набор действий зависит от [формата задания](docs/assessment-formats.md).
 
-https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
+https://github.com/user-attachments/assets/2e73e166-8b8c-4198-8016-e6da542106a7
 
 **36 секунд от карточки до результата.** В начале показан пример запроса. Для записи в реальной МЭШ повторно внесены ответы прошлой попытки. Видео ускорено. [По эпизодам](docs/demos.md#тесты) · [Замеры без готовых ответов](#результаты-проверок)
 
@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
 
 Понадобятся **Windows x64**, **Google Chrome** с открытой сессией МЭШ и **Codex** или **Claude Code**. Node.js уже в комплекте.
 
-**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.0/Mesh-MCP-0.11.0-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
+**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.11.1/Mesh-MCP-0.11.1-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
 
 <img src="docs/media/clients.png" width="680" alt="Первый шаг мастера Windows с выбором Codex и Claude Code.">
 
@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
 <details>
 <summary><strong>Как проверить связь и поставить расширение на паузу</strong></summary>
 
-Нажмите значок МЭШ MCP на панели Chrome. Между запросами можно нажать **Пауза**. Выбор сохраняется после перезапуска браузера. Для продолжения нажмите **Возобновить**. Адрес сервера и версия расширения доступны в разделе **Подробности**.
+Нажмите значок МЭШ mcp на панели Chrome. Между запросами можно нажать **Пауза**. Выбор сохраняется после перезапуска браузера. Для продолжения нажмите **Возобновить**. Адрес сервера и версия расширения доступны в разделе **Подробности**.
 
 <img src="docs/media/connected.png" width="340" alt="Панель подключённого расширения с кнопками «Открыть Дневник» и «Пауза»."> <img src="docs/media/paused.png" width="340" alt="В режиме паузы доступна кнопка «Возобновить».">
 
@@ -106,7 +106,7 @@ https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
 <details>
 <summary>Почему в вопросе нет картинки?</summary>
 
-Некоторые рисунки Chrome разрешает получить только с выбранной вкладки. Откройте вкладку теста, нажмите значок МЭШ MCP и попросите ещё раз прочитать вопрос с картинками. [Работа с медиа](docs/usage.md#иллюстрации-аудио-и-видео)
+Некоторые рисунки Chrome разрешает получить только с выбранной вкладки. Откройте вкладку теста, нажмите значок МЭШ mcp и попросите ещё раз прочитать вопрос с картинками. [Работа с медиа](docs/usage.md#иллюстрации-аудио-и-видео)
 
 </details>
 
@@ -128,7 +128,7 @@ https://github.com/user-attachments/assets/d0af6df9-08e4-4eff-87e4-ec14fcb34525
 
 [Инструменты MCP](docs/usage.md) · [Безопасность](SECURITY.md) · [История версий](CHANGELOG.md) · [Планы](ROADMAP.md) · [Участие в разработке](CONTRIBUTING.md)
 
-МЭШ MCP — независимый проект. [Лицензия MIT](LICENSE)
+МЭШ mcp — независимый проект. [Лицензия MIT](LICENSE)
 
 <p align="center">
   <a href="https://github.com/TheLitis/mesh-mcp/releases/latest"><img alt="Последний релиз" src="https://img.shields.io/github/v/release/TheLitis/mesh-mcp?label=release&amp;color=167567"></a>

@@ -59,7 +59,7 @@ export class ExtensionMesh {
       await sleep(100);
       if (await this.#available()) return;
     }
-    throw new Error('Локальный процесс МЭШ MCP не запустился.');
+    throw new Error('Локальный процесс МЭШ mcp не запустился.');
   }
 
   async #call(method, args = {}) {

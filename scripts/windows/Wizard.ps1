@@ -7,7 +7,7 @@ function New-MeshWindow {
     [xml] $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Установка МЭШ MCP" Width="846" Height="600" ResizeMode="CanMinimize"
+        Title="Установка МЭШ mcp" Width="846" Height="600" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" Background="White" Foreground="#0B1936"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -118,12 +118,7 @@ function New-MeshWindow {
         </Border>
         <StackPanel Margin="42,0" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
-            <Border Width="38" Height="38" CornerRadius="11" Background="#70EFD1">
-              <Viewbox><Canvas Width="100" Height="100">
-                <Path Data="M21 71V30L50 57L79 30V71" Stroke="#0B1936" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="10"/>
-              </Canvas></Viewbox>
-            </Border>
-            <TextBlock Text="МЭШ MCP" FontSize="23" FontWeight="Bold" Margin="12,0,0,2" VerticalAlignment="Center" Foreground="White"/>
+            <Image Name="Brand" Width="182.4" Height="38" AutomationProperties.Name="МЭШ mcp" RenderOptions.BitmapScalingMode="HighQuality"/>
             <TextBlock Name="Version" Foreground="#BECCE4" FontSize="14" VerticalAlignment="Center" Margin="14,3,0,0"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" Margin="0,22,0,10">
@@ -273,7 +268,7 @@ function Set-WizardPage([string]$Page) {
         }
         Install {
             $step = 2
-            $ui.Heading.Text = 'Устанавливаем МЭШ MCP'
+            $ui.Heading.Text = 'Устанавливаем МЭШ mcp'
             $ui.Subtitle.Text = 'Готовим локальный сервер, расширение Chrome и настройки приложений.'
             $ui.Bar.Value = 0
             $ui.Percent.Text = '0 %'
@@ -284,7 +279,7 @@ function Set-WizardPage([string]$Page) {
             $ui.Heading.Text = 'Подключите расширение'
             $ui.Subtitle.Text = 'Откройте chrome://extensions в том профиле Chrome, где вы вошли в МЭШ.'
             $ui.Guide.Text = "Включите «Режим разработчика» в правом верхнем углу.`nНажмите «Загрузить распакованное расширение» и вставьте путь к папке."
-            if ($ui.Upgrade) { $ui.Guide.Text = "Нажмите ↻ на карточке «МЭШ MCP».`nЕсли её нет, включите «Режим разработчика» и загрузите расширение из этой папки." }
+            if ($ui.Upgrade) { $ui.Guide.Text = "Нажмите ↻ на карточке «МЭШ mcp».`nЕсли её нет, включите «Режим разработчика» и загрузите расширение из этой папки." }
             $ui.Status.Text = 'Ожидаем подключения расширения…'
             $ui.Next.Content = 'Открыть Chrome'
             $ui.Next.Tag = [Windows.Media.Geometry]::Parse('M3,15L15,3 M4,3H15V14')
@@ -343,7 +338,7 @@ function Initialize-MeshWizard([string]$Version, [hashtable]$Clients, [string]$E
     $ui.Upgrade = $Upgrade
     $ui.Expected = $Version
     $ui.Results = @{}
-    foreach ($name in ('Sky Steps Version Step Stage Footer FailurePanel Heading Subtitle Clients Codex Claude CodexStatus ClaudeStatus ClientHint Install Action Bar Percent Chrome Guide Location Copy Status Ready Summary PromptHint Failure Next Cancel' -split ' ')) {
+    foreach ($name in ('Sky Brand Steps Version Step Stage Footer FailurePanel Heading Subtitle Clients Codex Claude CodexStatus ClaudeStatus ClientHint Install Action Bar Percent Chrome Guide Location Copy Status Ready Summary PromptHint Failure Next Cancel' -split ' ')) {
         $ui[$name] = $ui.Window.FindName($name)
     }
     $ui.Window.MaxWidth = [Windows.SystemParameters]::WorkArea.Width
@@ -351,16 +346,19 @@ function Initialize-MeshWizard([string]$Version, [hashtable]$Clients, [string]$E
     $ui.Version.Text = "v$Version"
     $ui.Location.Text = $Extension
     # Decode eagerly so the extracted ZIP can be removed even while WPF caches the image.
-    $stream = [IO.File]::OpenRead($Artwork)
-    try {
-        $image = New-Object Windows.Media.Imaging.BitmapImage
-        $image.BeginInit()
-        $image.CacheOption = 'OnLoad'
-        $image.StreamSource = $stream
-        $image.EndInit()
-        $image.Freeze()
-        $ui.Sky.Source = $image
-    } finally { $stream.Dispose() }
+    $brand = Join-Path (Split-Path -Parent $Artwork) 'icons\brand.png'
+    foreach ($asset in @{Sky = $Artwork; Brand = $brand}.GetEnumerator()) {
+        $stream = [IO.File]::OpenRead($asset.Value)
+        try {
+            $image = New-Object Windows.Media.Imaging.BitmapImage
+            $image.BeginInit()
+            $image.CacheOption = 'OnLoad'
+            $image.StreamSource = $stream
+            $image.EndInit()
+            $image.Freeze()
+            $ui[$asset.Key].Source = $image
+        } finally { $stream.Dispose() }
+    }
     for ($i = 1; $i -le 4; $i++) {
         $segment = New-Object Windows.Controls.Border -Property @{ Width = 68; Height = 4; CornerRadius = '2'; Margin = '0,0,6,0' }
         $null = $ui.Steps.Children.Add($segment)
@@ -434,7 +432,7 @@ function Update-WizardConnection {
         $status = $ui.Job.EndInvoke($ui.Pending) | Select-Object -First 1
         if ($status.protocol -ne 1 -or $status.version -ne $ui.Expected) { throw 'Unexpected bridge' }
         if (!$status.browserConnected) { $ui.Status.Text = 'Сервер работает. Ожидаем расширение…' }
-        elseif ($status.extensionVersion -ne $ui.Expected) { $ui.Status.Text = 'Нажмите ↻ на карточке «МЭШ MCP» в Chrome.' }
+        elseif ($status.extensionVersion -ne $ui.Expected) { $ui.Status.Text = 'Нажмите ↻ на карточке «МЭШ mcp» в Chrome.' }
         else { Set-WizardPage Ready }
     } catch {
         $ui.Status.Text = 'Сервер не отвечает. Проверьте порт 48237 и повторите установку.'
@@ -476,7 +474,7 @@ function Show-MeshWizard {
                 $paths = @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), $env:LOCALAPPDATA) |
                     Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Google\Chrome\Application\chrome.exe' }
                 try { Start-Process -FilePath (Find-Executable @('chrome.exe') $paths) -ArgumentList 'chrome://extensions' }
-                catch { $null = [Windows.MessageBox]::Show($ui.Window,'Откройте chrome://extensions в Google Chrome вручную.','МЭШ MCP') }
+                catch { $null = [Windows.MessageBox]::Show($ui.Window,'Откройте chrome://extensions в Google Chrome вручную.','МЭШ mcp') }
             }
             Ready { $ui.Window.Close() }
             Failure { Set-WizardPage Clients }
@@ -494,7 +492,7 @@ $ui = @{}
 if ($MyInvocation.InvocationName -ne '.') {
     try { Show-MeshWizard }
     catch {
-        $null = [Windows.MessageBox]::Show($_.Exception.GetBaseException().Message, 'Установка МЭШ MCP', 'OK', 'Error')
+        $null = [Windows.MessageBox]::Show($_.Exception.GetBaseException().Message, 'Установка МЭШ mcp', 'OK', 'Error')
         exit 1
     }
 }

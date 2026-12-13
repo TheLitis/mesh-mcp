@@ -7,9 +7,9 @@ try {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  console.log('Введите одноразовый код в настройках расширения МЭШ MCP. Он действует две минуты.');
+  console.log('Введите одноразовый код в настройках расширения МЭШ mcp. Он действует две минуты.');
   console.log(result.code);
 } catch (error) {
-  console.error(error.cause ? 'Проверьте, запущен ли локальный мост МЭШ MCP.' : error.message);
+  console.error(error.cause ? 'Проверьте, запущен ли локальный мост МЭШ mcp.' : error.message);
   process.exitCode = 1;
 }

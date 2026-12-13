@@ -58,7 +58,7 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
   let extensionVersion;
   const server = createServer(async (request, response) => {
     if (request.headers.origin || !authorized(request.headers.authorization?.replace(/^Bearer /, ''))) {
-      respond(response, 403, { error: 'Доступ к локальному МЭШ MCP запрещён.' });
+      respond(response, 403, { error: 'Доступ к локальному МЭШ mcp запрещён.' });
       return;
     }
     if (request.method === 'GET' && request.url === '/status') {
@@ -67,12 +67,12 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
       return;
     }
     if (request.method === 'POST' && request.url === '/pair') {
-      if (browser || pairing) return respond(response, 409, { error: 'Сначала отключите прежнее расширение МЭШ MCP.' });
+      if (browser || pairing) return respond(response, 409, { error: 'Сначала отключите прежнее расширение МЭШ mcp.' });
       invitation = { code: randomBytes(16).toString('hex'), expires: Date.now() + 120000 };
       return respond(response, 200, invitation);
     }
     if (request.method !== 'POST' || request.url !== '/call') {
-      respond(response, 404, { error: 'Неизвестный маршрут МЭШ MCP.' });
+      respond(response, 404, { error: 'Неизвестный маршрут МЭШ mcp.' });
       return;
     }
     try {
@@ -81,7 +81,7 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
       for await (const chunk of request) {
         raw += chunk;
         if (raw.length > 256000) {
-          respond(response, 413, { error: 'Слишком большой запрос к МЭШ MCP.' });
+          respond(response, 413, { error: 'Слишком большой запрос к МЭШ mcp.' });
           return;
         }
       }
@@ -94,7 +94,7 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
         }
       }
       if (!browser) {
-        respond(response, 503, { error: 'Chrome не подключился. Откройте Chrome и один раз нажмите значок «МЭШ MCP».' });
+        respond(response, 503, { error: 'Chrome не подключился. Откройте Chrome и один раз нажмите значок «МЭШ mcp».' });
         return;
       }
       if (pending) {
@@ -189,7 +189,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     });
     const payload = await response.json();
     if (!response.ok || !payload.result?.reloading) throw new Error(payload.error ?? 'Chrome не подтвердил перезагрузку.');
-    console.log('Расширение МЭШ MCP перезагружается.');
+    console.log('Расширение МЭШ mcp перезагружается.');
   } else {
     await startBridge();
   }

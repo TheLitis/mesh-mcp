@@ -37,6 +37,7 @@ footer { font-size: 14px; color: #455872; margin: 24px 8px }
   .intro p { margin-bottom: 0; max-width: 53% }
   .sky { display: none }
   header { gap: 7px; font-size: 17px; margin-bottom: 16px; flex-wrap: wrap }
+  header img { width: 144px; height: auto }
   #state { font-size: 12px; padding: 5px 9px }
   h2 { font-size: 23px }
 }
