@@ -2,26 +2,22 @@
     [string] $InstallRoot = (Join-Path $env:LOCALAPPDATA 'MeshMcp'),
     [switch] $SkipBrowser,
     [switch] $SkipStartup,
+    [switch] $SkipCodex,
+    [switch] $SkipClaude,
+    [Collections.Concurrent.ConcurrentQueue[object]] $ProgressQueue,
     [switch] $Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 
-function Find-Executable {
-    param([string[]] $Names, [string[]] $Paths)
-    foreach ($name in $Names) {
-        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($command) { return $command.Source }
-    }
-    foreach ($path in $Paths) {
-        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { return $path }
-    }
+function Write-SetupStep([int]$Percent, [string]$Label) {
+    if ($ProgressQueue) { $ProgressQueue.Enqueue(@{ Percent = $Percent; Label = $Label }) }
 }
-
 . (Join-Path $PSScriptRoot 'Setup.ps1')
 try {
     if ($Uninstall) { Write-Host 'Удаление МЭШ MCP' } else { Write-Host 'Установка МЭШ MCP' }
+    Write-SetupStep 8 'Проверяем содержимое архива'
     $payload = Join-Path $PSScriptRoot 'payload'
     $runtimeSrc = Get-ChildItem -LiteralPath (Join-Path $payload 'runtime') -Directory | Select-Object -First 1
     $appSrc = Join-Path $payload 'app'
@@ -80,6 +76,7 @@ try {
         $settings = $settings | ConvertTo-Json -Compress
         try {
             New-Item -ItemType Directory -Path $stage | Out-Null
+            Write-SetupStep 24 'Копируем сервер и расширение'
             $null = & "$env:SystemRoot\System32\robocopy.exe" $appSrc $pendingApp /E /XF connection.json /MT:8 /R:2 /W:1 /NP /NFL /NDL
             if ($LASTEXITCODE -ge 8) { throw 'Не удалось подготовить новую версию.' }
             [IO.File]::WriteAllText((Join-Path $pendingApp 'extension\connection.json'), $settings, (New-Object Text.UTF8Encoding($false)))
@@ -93,6 +90,7 @@ try {
                 Copy-Item -LiteralPath $runtimeSrc.FullName -Destination $nextRuntime -Recurse
                 [IO.Directory]::Move($nextRuntime, $runtime)
             }
+            Write-SetupStep 46 'Проверяем Node.js и зависимости'
             if ((Get-FileHash -LiteralPath $node).Hash -ne (Get-FileHash -LiteralPath (Join-Path $runtimeSrc.FullName 'node.exe')).Hash) {
                 throw 'Контрольная сумма установленной среды Node.js не совпадает с архивом.'
             }
@@ -100,12 +98,13 @@ try {
             try {
                 & $node --input-type=module -e "import '@modelcontextprotocol/sdk/server/mcp.js'; import './src/extension-mesh.mjs'; import './src/compact.mjs'; import './src/mesh.mjs'; import './src/browser.mjs'; import './extension/dom.js'; import './extension/assessment.js'; import './extension/media.js'; import './extension/launch.js'"
                 if ($LASTEXITCODE -ne 0) { throw 'Новая версия не прошла проверку зависимостей.' }
-                foreach ($script in @('src/server.mjs', 'extension/worker.js')) {
+                foreach ($script in @('src/server.mjs', 'extension/worker.js', 'extension/popup.js')) {
                     & $node --check $script
                     if ($LASTEXITCODE -ne 0) { throw "Новая версия не прошла проверку $script." }
                 }
             } finally { Pop-Location }
 
+            Write-SetupStep 64 'Запускаем локальный мост'
             if (!$SkipStartup) { $previousNode = Stop-MeshBridge }
             try {
                 if ($hadApp) { [IO.Directory]::Move($app, $backup) }
@@ -138,15 +137,16 @@ try {
         if ($priorStartup) { Remove-ItemProperty -LiteralPath $runKey -Name $runEntry }
     }
 
-    $codexBin = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
-    $codexPaths = @(Get-ChildItem -Path (Join-Path $codexBin '*\codex.exe') -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName)
-    $codex = Find-Executable -Names @('codex.exe', 'codex.cmd') -Paths $codexPaths
-    $claude = Find-Executable -Names @('claude.exe', 'claude.cmd') `
-        -Paths @((Join-Path $env:USERPROFILE '.local\bin\claude.exe'), (Join-Path $env:APPDATA 'npm\claude.cmd'))
+    $clients = Get-MeshClients
     $failed = $false
     foreach ($client in @('Codex', 'Claude')) {
-        try { Write-Host ('{0}: {1}' -f $client, (Set-MeshClient $client (Get-Variable -Name $client -ValueOnly))) }
+        if (!$Uninstall -and (($client -eq 'Codex' -and $SkipCodex) -or ($client -eq 'Claude' -and $SkipClaude))) { continue }
+        Write-SetupStep 85 "Подключаем $client"
+        try {
+            $result = Set-MeshClient $client $clients[$client]
+            Write-Host ('{0}: {1}' -f $client, $result)
+            if ($ProgressQueue) { $ProgressQueue.Enqueue(@{ Client = $client; Result = $result }) }
+        }
         catch { $failed = $true; Write-Warning $_.Exception.Message }
     }
 
@@ -175,9 +175,12 @@ try {
         Write-Host "Вставьте путь к папке: $extension"
         Write-Host 'Перезапустите открытый Codex или Claude Code и попросите показать расписание МЭШ.'
     }
-    if (!$codex -and !$claude) { Write-Host 'Запустите Install.cmd ещё раз после установки Codex или Claude Code.' }
+    if (!$clients.Codex -and !$clients.Claude) { Write-Host 'Запустите Install.cmd ещё раз после установки Codex или Claude Code.' }
+    if ($failed -and $ProgressQueue) { throw 'Не удалось зарегистрировать MCP в выбранных приложениях.' }
     if ($failed) { exit 1 }
+    Write-SetupStep 100 'Установка завершена'
 } catch {
+    if ($ProgressQueue) { throw }
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 } finally {

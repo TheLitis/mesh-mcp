@@ -136,3 +136,24 @@ function Remove-SetupDirectory([string] $Path, [string] $Parent, [string] $Name)
     }
     Remove-Item -LiteralPath $folder.FullName -Recurse -Force
 }
+
+function Find-Executable {
+    param([string[]] $Names, [string[]] $Paths)
+    foreach ($name in $Names) {
+        $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($command) { return $command.Source }
+    }
+    foreach ($path in $Paths) {
+        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { return $path }
+    }
+}
+
+function Get-MeshClients {
+    $codexBin = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
+    $codexPaths = @(Get-ChildItem -Path (Join-Path $codexBin '*\codex.exe') -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName)
+    $codex = Find-Executable -Names @('codex.exe', 'codex.cmd') -Paths $codexPaths
+    $claude = Find-Executable -Names @('claude.exe', 'claude.cmd') `
+        -Paths @((Join-Path $env:USERPROFILE '.local\bin\claude.exe'), (Join-Path $env:APPDATA 'npm\claude.cmd'))
+    return @{ Codex = $codex; Claude = $claude }
+}

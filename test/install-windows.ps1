@@ -82,6 +82,24 @@ else process.exit(2);
         }
     }
     Invoke-TestSetup
+    foreach ($asset in 'popup.js','popup.html','popup.css','icons\icon16.png','icons\icon32.png','icons\icon48.png','icons\icon128.png') {
+        if (!(Test-Path -LiteralPath (Join-Path $root "app\extension\$asset"))) { throw "Missing $asset" }
+    }
+    # Exercise the actual WPF worker against disposable clients. No shell, Chrome, clipboard or HKCU.
+    if (!$ExerciseStartup) {
+        . (Join-Path $folder 'Wizard.ps1')
+        Initialize-MeshWizard 'test' (Get-MeshClients) (Split-Path -Parent $pairing) $true
+        if (!$ui.Codex.IsChecked -or !$ui.Claude.IsChecked) { throw 'Mock clients not found' }
+        $ui.Claude.IsChecked = $false
+        Start-WizardInstall -InstallRoot $root -SkipStartup
+        do {
+            Start-Sleep -Milliseconds 100
+            Update-WizardInstall
+        } while ($ui.Page -eq 'Install')
+        if ($ui.Page -ne 'Chrome' -or !$ui.Results.Codex -or $ui.Results.Claude -or $ui.Bar.Value -lt 85) {
+            throw "Unexpected wizard state $($ui.Page) $($ui.Failure.Text)"
+        }
+    }
     $custom = '{"type":"stdio","command":"manual.exe","args":["custom.js"]}'
     Set-Content -LiteralPath $codex -Encoding ASCII -Value $custom
     $manifest = Join-Path $folder 'payload\app\extension\manifest.json'

@@ -78,7 +78,7 @@ try {
     $extension = Join-Path $app 'extension'
     $runtime = Join-Path $stage "payload\runtime\node-v$nodeVersion"
     New-Item -ItemType Directory -Force -Path $scripts, $extension, $runtime | Out-Null
-    foreach ($file in @('Install.cmd','Install.ps1','Uninstall.cmd','Setup.ps1','Pair.cmd')) {
+    foreach ($file in @('Install.cmd','Wizard.ps1', 'Install.ps1','Uninstall.cmd','Setup.ps1','Pair.cmd')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
     }
     foreach ($file in @('package.json','package-lock.json','README.md','CHANGELOG.md','ROADMAP.md','LICENSE','CONTRIBUTING.md','SECURITY.md','PRIVACY.md')) {
@@ -86,8 +86,12 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $app -Recurse
-    foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js')) {
+    foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js','popup.html','popup.css','popup.js')) {
         Copy-Item -LiteralPath (Join-Path $repo "extension\$file") -Destination $extension
+    }
+    $icons = New-Item -ItemType Directory -Path (Join-Path $extension 'icons')
+    foreach ($size in @(16,32,48,128)) {
+        Copy-Item -LiteralPath (Join-Path $repo "extension\icons\icon$size.png") -Destination $icons.FullName
     }
     foreach ($file in @('install-background-bridge.ps1','start-bridge.vbs')) {
         Copy-Item -LiteralPath (Join-Path $repo "scripts\$file") -Destination $scripts
@@ -105,7 +109,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the locked production dependencies.' }
 
     if ($sign) {
-        foreach ($script in @('Install.ps1', 'Setup.ps1', 'payload\app\scripts\install-background-bridge.ps1',
+        foreach ($script in @('Wizard.ps1', 'Install.ps1', 'Setup.ps1', 'payload\app\scripts\install-background-bridge.ps1',
                 'payload\app\scripts\start-bridge.vbs')) {
             Set-MeshScriptSignature (Join-Path $stage $script)
         }

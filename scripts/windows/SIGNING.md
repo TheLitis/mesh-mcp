@@ -28,7 +28,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\windows\
 if ($LASTEXITCODE -ne 0) { throw 'Сборка не прошла проверку' }
 ```
 
-Сборка подписывает копии `Install.ps1`, `Setup.ps1`, `payload/app/scripts/install-background-bridge.ps1` и `payload/app/scripts/start-bridge.vbs`. SignTool выбирает сертификат по отпечатку и использует SHA-256 для подписи файла и отметки времени. Для каждого скрипта выполняется `signtool verify /pa /tw`. Дополнительно PowerShell проверяет статус `Valid`, отпечаток издателя и наличие сертификата службы времени.
+Сборка подписывает копии `Wizard.ps1`, `Install.ps1`, `Setup.ps1`, `payload/app/scripts/install-background-bridge.ps1` и `payload/app/scripts/start-bridge.vbs`. SignTool выбирает сертификат по отпечатку и использует SHA-256 для подписи файла и отметки времени. Для каждого скрипта выполняется `signtool verify /pa /tw`. Дополнительно PowerShell проверяет статус `Valid`, отпечаток издателя и наличие сертификата службы времени.
 
 Если передан хотя бы один параметр подписи, обязательны и отпечаток, и адрес службы времени. Отказ подписи, отсутствие отметки времени, предупреждение SignTool или ошибка проверки останавливают сборку до замены ZIP. Учитывайте, что в ранее использованной выходной папке может остаться старый архив.
 
@@ -38,7 +38,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Сборка не прошла проверк�
 
 ```powershell
 $expected = Read-Host 'Ожидаемый отпечаток'
-foreach ($file in @('Install.ps1', 'Setup.ps1',
+foreach ($file in @('Wizard.ps1', 'Install.ps1', 'Setup.ps1',
     'payload\app\scripts\install-background-bridge.ps1', 'payload\app\scripts\start-bridge.vbs')) {
     $sig = Get-AuthenticodeSignature -LiteralPath $file
     if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected -or
