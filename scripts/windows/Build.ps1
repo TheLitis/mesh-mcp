@@ -1,7 +1,54 @@
-param([string] $OutputDirectory)
+param(
+    [string] $OutputDirectory,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')] [string] $SigningThumbprint,
+    [string] $TimestampServer,
+    [ValidateSet('CurrentUser','LocalMachine')] [string] $SigningStore = 'CurrentUser'
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# Signing is opt-in. Reject partial settings before touching any existing release.
+$sign = $PSBoundParameters.ContainsKey('SigningThumbprint') -or
+    $PSBoundParameters.ContainsKey('SigningStore') -or $PSBoundParameters.ContainsKey('TimestampServer')
+if ($sign) {
+    if (!$SigningThumbprint -or !$TimestampServer) {
+        throw 'Authenticode requires both -SigningThumbprint and -TimestampServer.'
+    }
+    $tsa = [uri]$TimestampServer
+    if (!$tsa.IsAbsoluteUri -or $tsa.Scheme -notin @('http','https') -or !$tsa.Host -or $tsa.UserInfo -or $tsa.Fragment) {
+        throw 'Specify an absolute HTTP or HTTPS RFC 3161 timestamp URL without credentials or a fragment.'
+    }
+    $cert = Get-ChildItem -LiteralPath "Cert:\$SigningStore\My" -CodeSigningCert |
+        Where-Object { $_.Thumbprint -eq $SigningThumbprint }
+    if (!$cert -or !$cert.HasPrivateKey) {
+        throw "Code signing certificate with a private key not found in $SigningStore\My."
+    }
+    $now = Get-Date
+    if ($cert.NotBefore -gt $now -or $cert.NotAfter -le $now -or !$cert.Verify()) {
+        throw 'The selected code signing certificate is not valid or its trust chain cannot be verified.'
+    }
+    $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+    $signTool = Get-ChildItem -Path "$sdk\*\x64\signtool.exe" -File -ErrorAction SilentlyContinue |
+        Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (!$signTool) { throw 'Install Windows SDK Signing Tools for Desktop Apps (x64).' }
+}
+
+function Set-MeshScriptSignature([string] $Path) {
+    $storeArgs = @('/s','My')
+    if ($SigningStore -eq 'LocalMachine') { $storeArgs += '/sm' }
+    # /sha1 selects the certificate by thumbprint. Both digests use SHA-256.
+    & $signTool sign @storeArgs /sha1 $SigningThumbprint /fd SHA256 /tr $tsa.AbsoluteUri /td SHA256 $Path | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Signing or timestamping failed for $Path." }
+    & $signTool verify /pa /tw $Path | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $Path." }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or
+        !$signature.TimeStamperCertificate) {
+        throw "Unexpected signer or missing timestamp for $Path."
+    }
+}
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
@@ -56,6 +103,13 @@ try {
     }
     & npm.cmd ci --prefix $app --omit=dev --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the locked production dependencies.' }
+
+    if ($sign) {
+        foreach ($script in @('Install.ps1', 'Setup.ps1', 'payload\app\scripts\install-background-bridge.ps1',
+                'payload\app\scripts\start-bridge.vbs')) {
+            Set-MeshScriptSignature (Join-Path $stage $script)
+        }
+    }
 
     $zipName = "Mesh-MCP-$version-win-x64.zip"
     $zip = Join-Path $out $zipName
