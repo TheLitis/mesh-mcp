@@ -189,6 +189,32 @@ export async function meshDom(method, args) {
         other !== entry && entry.element.contains(other.element)));
     }
     globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
+    if (args.reader) {
+      const recent = globalThis.meshMcpReaders ??= new Map();
+      recent.delete(args.reader);
+      recent.set(args.reader, globalThis.meshMcpSnapshot);
+      if (recent.size > 8) recent.delete(recent.keys().next().value);
+    }
+    let crop;
+    if (args.includeGeometry && window === top && location.pathname.startsWith('/exam/')) {
+      // Only a positively identified question may be captured. Never fall back
+      // to the full tab if the heading or the submit boundary is off screen.
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        if (!/^ЗАДАНИЕ\s+\d+$/iu.test(normalize(node.parentElement?.innerText))) continue;
+        const heading = node.parentElement.getBoundingClientRect();
+        const submit = entries.find(e => /^(?:Ответить|Изменить ответ)$/u.test(e.data.label));
+        const bottom = submit?.element.getBoundingClientRect().top;
+        if (heading.width && heading.top >= 0 && bottom > heading.bottom && bottom <= innerHeight) {
+          const header = [...document.querySelectorAll('header,[role=banner]')].some(el => {
+            const box = el.getBoundingClientRect();
+            return box.height && box.bottom > heading.top && box.top < bottom;
+          });
+          if (!header) crop = { top: Math.ceil(heading.top), bottom: Math.floor(bottom), height: innerHeight };
+          break;
+        }
+      }
+    }
     const body = taskText;
     const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
     const score = /(?:балл|результат|оценка|правильн).{0,55}\d|\d.{0,30}(?:балл|правильн)/iu;
@@ -243,7 +269,7 @@ export async function meshDom(method, args) {
         const { width, height } = element.getBoundingClientRect();
         return width >= 32 && height >= 24;
       }),
-      ...(args.includeGeometry && { viewport: { width: innerWidth, height: innerHeight } }),
+      ...(args.includeGeometry && { crop, viewport: { width: innerWidth, height: innerHeight } }),
       ...(args.includeImages && { mediaUrls: mediaUrls(document),
         viewport: { width: window.innerWidth, height: window.innerHeight } }),
       controls: entries.map(({ data: { href, opensTab, ...data } }) => ({
@@ -254,7 +280,9 @@ export async function meshDom(method, args) {
     };
   }
 
-  const snapshot = globalThis.meshMcpSnapshot;
+  const snapshot = globalThis.meshMcpSnapshot?.id === args.snapshotId
+    ? globalThis.meshMcpSnapshot : globalThis.meshMcpReaders?.get(args.reader);
+  if (snapshot && method !== 'matchingPlan') globalThis.meshMcpReaders?.clear();
   if (method === 'matchingPlan') {
     if (!matching || snapshot?.id !== args.snapshotId || snapshot.url !== location.href) return {};
     if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);

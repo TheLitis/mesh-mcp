@@ -16,9 +16,13 @@ export async function launchInPlace(marker, library = false) {
   const nativeOpen = window.open;
   const nativeSubmit = HTMLFormElement.prototype.submit;
   const nativeClick = HTMLAnchorElement.prototype.click;
-  const { promise, resolve } = Promise.withResolvers();
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
   let intercepted = false;
   let closed = false;
+  let clicking = false;
+  let redirected;
+  const userEvents = ['pointerdown', 'keydown', 'wheel', 'click', 'auxclick'];
   const locationProxy = {
     assign(value) { intercept(value); },
     replace(value) { intercept(value); },
@@ -38,7 +42,7 @@ export async function launchInPlace(marker, library = false) {
     if (!url) {
       try {
         const rejected = new URL(address, location.href);
-        if (library && rejected.protocol === 'https:') resolve({ blockedPath: rejected.origin + rejected.pathname });
+        if (rejected.protocol === 'https:') resolve({ blockedPath: rejected.origin + rejected.pathname });
       } catch { /* Popup placeholders have no usable destination. */ }
       return;
     }
@@ -48,6 +52,7 @@ export async function launchInPlace(marker, library = false) {
   function redirectForm(form) {
     if (!launcher(form.action) || intercepted || closed) return false;
     intercepted = true;
+    redirected = { form, target: form.getAttribute('target') };
     form.target = '_self';
     resolve({ submitted: true });
     return true;
@@ -55,39 +60,61 @@ export async function launchInPlace(marker, library = false) {
   function onSubmit(event) {
     const form = event.target;
     if (form instanceof HTMLFormElement && form.target && form.target !== '_self' &&
-        !redirectForm(form)) event.preventDefault();
+        (clicking || launcher(form.action)) && !redirectForm(form)) event.preventDefault();
   }
   function onLink(event) {
     const anchor = event.target instanceof Element && event.target.closest('a[href][target]');
-    if (anchor && anchor.target !== '_self') {
+    if (anchor && anchor.target !== '_self' && (clicking || launcher(anchor.href))) {
       event.preventDefault();
       intercept(anchor.href);
     }
   }
-  const open = address => {
+  function open(address, ...args) {
+    if (!clicking && !launcher(address)) return nativeOpen.call(window, address, ...args);
     if (address && address !== 'about:blank') intercept(address);
     return proxy;
-  };
+  }
   function submit() {
+    if (!clicking && !launcher(this.action)) return nativeSubmit.call(this);
     if (redirectForm(this)) return nativeSubmit.call(this);
   }
   function click() {
-    if (this.target && this.target !== '_self') return intercept(this.href);
+    if (this.target && this.target !== '_self' && (clicking || launcher(this.href))) return intercept(this.href);
     return nativeClick.call(this);
+  }
+  function interrupt(event) {
+    if (!event.isTrusted) return;
+    // Restore synchronously before the page processes the user's real click.
+    restore();
+    resolve({ interrupted: true });
   }
   window.open = open;
   HTMLFormElement.prototype.submit = submit;
   if (library) HTMLAnchorElement.prototype.click = click;
   document.addEventListener('click', onLink, true);
   document.addEventListener('submit', onSubmit, true);
-  const timeout = setTimeout(() => resolve({}), 2800);
+  for (const event of userEvents) window.addEventListener(event, interrupt, true);
+  // Some cards receive their launch URL asynchronously after several seconds.
+  // While waiting, only known launch destinations are intercepted.
+  const timeout = setTimeout(() => resolve({}), 8000);
   try {
+    clicking = true;
     button.click();
+    clicking = false;
     return await promise;
   } finally {
+    restore();
+  }
+  function restore() {
+    closed = true;
     clearTimeout(timeout);
+    for (const event of userEvents) window.removeEventListener(event, interrupt, true);
     document.removeEventListener('click', onLink, true);
     document.removeEventListener('submit', onSubmit, true);
+    if (redirected?.form.target === '_self') {
+      if (redirected.target === null) redirected.form.removeAttribute('target');
+      else redirected.form.target = redirected.target;
+    }
     if (window.open === open) window.open = nativeOpen;
     if (HTMLFormElement.prototype.submit === submit) HTMLFormElement.prototype.submit = nativeSubmit;
     if (HTMLAnchorElement.prototype.click === click) HTMLAnchorElement.prototype.click = nativeClick;

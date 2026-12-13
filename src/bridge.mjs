@@ -39,13 +39,15 @@ export async function startBridge(port = bridgePort) {
     .slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
   let browser;
   let pending;
+  let extensionVersion;
   const server = createServer(async (request, response) => {
     if (request.headers.origin || !authorized(request.headers.authorization?.replace(/^Bearer /, ''))) {
       respond(response, 403, { error: 'Доступ к локальному МЭШ MCP запрещён.' });
       return;
     }
     if (request.method === 'GET' && request.url === '/status') {
-      respond(response, 200, { protocol: 1, browserConnected: Boolean(browser) });
+      respond(response, 200, { protocol: 1, browserConnected: Boolean(browser), busy: Boolean(pending),
+        pid: process.pid, version: manifest.version, extensionVersion: browser ? extensionVersion : null });
       return;
     }
     if (request.method !== 'POST' || request.url !== '/call') {
@@ -62,7 +64,7 @@ export async function startBridge(port = bridgePort) {
           return;
         }
       }
-      const { method, args, waitMs } = JSON.parse(raw);
+      const { method, args, waitMs, session } = JSON.parse(raw);
       if (!browser && Number.isInteger(waitMs) && waitMs > 0) {
         try {
           await once(server, 'mesh-connected', { signal: AbortSignal.timeout(Math.min(waitMs, 34000)) });
@@ -85,7 +87,7 @@ export async function startBridge(port = bridgePort) {
         browser?.terminate();
       }, 25000);
       pending = { id, response, timer };
-      browser.send(JSON.stringify({ id, method, args }), error => { if (error) browser?.terminate(); });
+      browser.send(JSON.stringify({ id, method, args, session }), error => { if (error) browser?.terminate(); });
     } catch (error) {
       respond(response, 400, { error: error.message });
     }
@@ -115,6 +117,7 @@ export async function startBridge(port = bridgePort) {
         if (browser || !authorized(frame.token)) { socket.terminate(); return; }
         clearTimeout(deadline);
         browser = socket;
+        extensionVersion = typeof frame.version === 'string' ? frame.version : null;
         socket.send('{"connected":true}');
         server.emit('mesh-connected');
         return;

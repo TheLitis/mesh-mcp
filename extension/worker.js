@@ -30,6 +30,12 @@ let snapshot;
 let busy = false;
 let badgeTimer;
 
+// Window-wide counters only. No browsing history or tab identifiers are retained.
+const tabEvents = { activated: 0, created: 0, removed: 0 };
+chrome.tabs.onActivated.addListener(() => { tabEvents.activated++; });
+chrome.tabs.onCreated.addListener(() => { tabEvents.created++; });
+chrome.tabs.onRemoved.addListener(() => { tabEvents.removed++; });
+
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function mediaFromFrame(documentId, options) {
@@ -51,11 +57,18 @@ async function trackedTests() {
   return backgroundTests;
 }
 
-async function rememberTest(tab, finished = false) {
+async function rememberTest(tab, finished = false, documentId) {
   const owned = await trackedTests();
   if (!Object.hasOwn(owned, tab.id) && tab.id !== diaryTabId && finished) return;
-  if (owned[tab.id] === finished) return;
-  owned[tab.id] = finished;
+  const path = tab.url?.split(/[?#]/)[0];
+  const previous = owned[tab.id];
+  // Never transfer ownership to a different document just because its tab ID survived.
+  if (previous?.documentId && (previous.documentId !== documentId || previous.path !== path)) {
+    delete owned[tab.id];
+  } else {
+    if (previous && previous.finished === finished && previous.documentId === documentId && previous.path === path) return;
+    owned[tab.id] = { finished, documentId, path };
+  }
   await chrome.storage.session.set({ backgroundTests: owned });
 }
 
@@ -66,8 +79,6 @@ async function useWorkspace(id) {
 
 async function restoreWorkspace() {
   if (diaryTabId !== undefined) return;
-  ({ backgroundDiaryTabId: diaryTabId } = await chrome.storage.session.get('backgroundDiaryTabId'));
-  if (diaryTabId !== undefined) return;
   const { workspace } = await chrome.storage.local.get('workspace');
   if (!workspace) return;
   const frame = await chrome.webNavigation.getFrame({ tabId: workspace.id, frameId: 0 }).catch(() => undefined);
@@ -75,7 +86,7 @@ async function restoreWorkspace() {
       !(diaryUrl.test(frame.url) || isExam(frame.url) || libraryUrl.test(frame.url.split(/[?#]/)[0]))) return;
   savedWorkspace = workspace;
   await useWorkspace(workspace.id);
-  if (isExam(frame.url)) await rememberTest({ id: workspace.id }, workspace.finished);
+  if (isExam(frame.url)) await rememberTest({ id: workspace.id, url: frame.url }, workspace.finished, frame.documentId);
 }
 
 async function saveWorkspace(id, documentId, finished) {
@@ -85,14 +96,46 @@ async function saveWorkspace(id, documentId, finished) {
   await chrome.storage.local.set({ workspace: savedWorkspace });
 }
 
+// A cached "finished" bit is not sufficient. Chrome can keep the same tab ID after
+// another navigation, or the player may have started a new attempt in place.
+async function untouched(tab, documentId, { background = false, idleExam = false } = {}) {
+  if (!documentId || !tab?.url || tab.pendingUrl || (background && tab.active)) return false;
+  try {
+    const [check] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, documentIds: [documentId] }, world: 'ISOLATED',
+      func: (url, idle) => {
+        if (location.href !== url || globalThis.meshMcpInput?.revision !== 0) return false;
+        if (!idle) return true;
+        const text = document.body?.innerText ?? '';
+        if (/^(?:Продолжить прохождение|Нужно немного подождать)/imu.test(text)) return false;
+        // The results screen includes a read-only review of the questions.
+        if (/^(?:Тест пройден|Тест заверш[её]н|Результаты (?:теста|прохождения)|Запрошенная страница не существует)/imu.test(text)) return true;
+        return !/^(?:ЗАДАНИЕ\s+\d+|\d+\s*\/\s*\d+\s+отвечено)/imu.test(text) &&
+          /^(?:Приступить|Перепройти)/imu.test(text);
+      }, args: [tab.url, idleExam],
+    });
+    if (check?.documentId !== documentId || !check.result) return false;
+    const now = await chrome.tabs.get(tab.id);
+    return now.url === tab.url && !now.pendingUrl && (!background || !now.active);
+  } catch {
+    return false;
+  }
+}
+
+function sameExam(tab, ownership) {
+  return ownership?.documentId && isExam(tab?.url) && tab.url.split(/[?#]/)[0] === ownership.path;
+}
+
 async function pruneTests(keep) {
   const owned = await trackedTests();
-  for (const [id, finished] of Object.entries(owned)) {
+  for (const [id, entry] of Object.entries(owned)) {
     if (Number(id) === keep) continue;
     const tab = await chrome.tabs.get(Number(id)).catch(() => undefined);
-    if (!tab) delete owned[id];
-    else if (finished && !tab.active) {
-      await chrome.tabs.remove(tab.id).catch(() => {});
+    if (!sameExam(tab, entry)) delete owned[id];
+    else if (entry.finished && !tab.active) {
+      if (await untouched(tab, entry.documentId, { background: true, idleExam: true })) {
+        await chrome.tabs.remove(tab.id).catch(() => {});
+      }
       delete owned[id];
     }
   }
@@ -104,9 +147,11 @@ async function reuseQuiz(launched) {
   const owned = await trackedTests();
   const tabs = await Promise.all(Object.keys(owned).filter(id => Number(id) !== launched.id)
     .map(id => chrome.tabs.get(Number(id)).catch(() => undefined)));
-  const existing = tabs.find(tab => tab?.url === launched.url);
-  if (!existing) return false;
-  await chrome.tabs.remove(launched.id).catch(() => {});
+  const existing = tabs.find(tab => sameExam(tab, owned[tab?.id]) && tab.url === launched.url);
+  if (!existing || !sameExam(launched, owned[launched.id]) ||
+      !await untouched(existing, owned[existing.id].documentId) ||
+      !await untouched(launched, owned[launched.id].documentId, { background: true })) return false;
+  await chrome.tabs.remove(launched.id);
   delete owned[launched.id];
   await chrome.storage.session.set({ backgroundTests: owned });
   tabId = existing.id;
@@ -139,10 +184,32 @@ async function runDom(documentId, method, args) {
     target: { tabId, documentIds: [documentId] },
     world: 'ISOLATED',
     func: meshDom,
-    args: [method, args],
+    args: [method, { ...args, reader: currentReader }],
   });
   if (!response?.result) throw new Error('Действие недоступно. Прочитайте текущий экран.');
   return response.result;
+}
+
+async function cropQuestion(screenshot, bounds) {
+  // The service worker's connect-src disallows fetching even a data: URL.
+  const bytes = Uint8Array.from(atob(screenshot.split(',')[1]), c => c.charCodeAt(0));
+  const blob = new Blob([bytes], { type: 'image/png' });
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const top = Math.ceil(bounds.top * bitmap.height / bounds.height);
+    const height = Math.floor(bounds.bottom * bitmap.height / bounds.height) - top;
+    if (height <= 0 || top < 0 || top + height > bitmap.height) return;
+    const canvas = new OffscreenCanvas(bitmap.width, height);
+    canvas.getContext('2d').drawImage(bitmap, 0, -top);
+    const image = await canvas.convertToBlob({ type: 'image/png' });
+    if (image.size >= 3000000) return;
+    const reader = new FileReader();
+    return await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(image);
+    });
+  } finally { bitmap.close(); }
 }
 
 async function read({ start = 0, limit = 100, includeImages = false, includeMedia, audioOffset = 0, query = '', includeText = true, brief = false } = {}) {
@@ -200,12 +267,14 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
   const readMedia = views.flatMap(view => view.media ?? []);
   const visualReady = anonymous.length > 0 && anonymous.every(control => readMedia.some(item =>
     item.controlId === control.id && item.contentIndexes?.length));
-  if (includeImages && tab.active && (!mediaPayloads.length || anonymous.length && !visualReady)) {
+  const bounds = views[0]?.crop;
+  if (includeImages && bounds && tab.active && (!mediaPayloads.length || anonymous.length && !visualReady)) {
     try {
       const screenshot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
       const [active] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
-      if (active?.id === tabId && meshUrl.test(active.url ?? '')) {
-        const png = screenshot.split(',')[1];
+      const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      if (active?.id === tabId && active.url === tab.url && frame?.documentId === frames[0]?.documentId) {
+        const png = await cropQuestion(screenshot, bounds);
         if (png?.length < 4000000) {
           images.unshift(png);
           screenshotCaptured = true;
@@ -225,6 +294,14 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
   let matchingControls = search
     ? controls.filter(control => control.label.toLocaleLowerCase('ru').includes(search))
     : controls;
+  // The schedule contains a year of day buttons before the first lesson.
+  // Filter before pagination, otherwise a first page may contain no lessons.
+  if (brief && isDiary && !search && /\/diary\/schedules/.test(tab.url)) {
+    const days = /^(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс) \d{1,2}$/u;
+    if (controls.filter(c => days.test(c.label)).length > 31) {
+      matchingControls = controls.filter(c => !days.test(c.label));
+    }
+  }
   if (brief && assessment && !search) {
     matchingControls = matchingControls.filter(control => control.editable || control.matching ||
       ['checkbox', 'radio', 'option', 'select', 'combobox'].includes(control.kind) ||
@@ -243,14 +320,14 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
     const canResume = controls.some(control => !control.disabled && /^Продолжить прохождение/iu.test(control.label));
     const isLanding = controls.some(control => !control.disabled && /^(?:Приступить|Перепройти)/iu.test(control.label));
     const finished = Boolean(result) || assessmentTexts.some(body => /^Запрошенная страница не существует\s*$/imu.test(body ?? ''));
-    const inProgress = canResume || Boolean(assessment?.progress);
+    const inProgress = canResume || (!finished && Boolean(assessment));
     const owned = await trackedTests();
-    let reusable = owned[tab.id] === true;
-    if ((Object.hasOwn(owned, tab.id) || tab.id === diaryTabId) && (inProgress || isLanding || finished)) {
-      reusable = !inProgress;
-      await rememberTest(tab, reusable);
+    const documentId = frames.find(frame => frame.frameId === 0)?.documentId;
+    const reusable = !examLoading && !inProgress && (isLanding || finished);
+    if (Object.hasOwn(owned, tab.id) || tab.id === diaryTabId) {
+      await rememberTest(tab, reusable, documentId);
     }
-    await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, reusable);
+    await saveWorkspace(tab.id, documentId, reusable);
   } else if (diaryUrl.test(tab.url) || libraryUrl.test(tab.url.split(/[?#]/)[0])) {
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }
@@ -309,28 +386,63 @@ function waitForDiary(name) {
     3500);
 }
 
+async function canNavigateWorkspace(tab) {
+  if (!tab || savedWorkspace?.id !== tab.id || !savedWorkspace.documentId) return false;
+  const documentId = savedWorkspace.documentId;
+  if (isExam(tab.url)) {
+    const previous = (await trackedTests())[tab.id];
+    if (!sameExam(tab, previous) || previous.documentId !== documentId) return false;
+    tabId = tab.id;
+    const exam = await read({ includeMedia: false, includeText: false, limit: 0 });
+    if (exam.status === 'page_loading_or_empty' && !exam.assessment) {
+      throw new Error('Плеер ещё загружается. Повторите вызов Дневника после загрузки.');
+    }
+    if (!(await trackedTests())[tab.id]?.finished) return false;
+    return untouched(tab, documentId, { idleExam: true });
+  }
+  return (diaryUrl.test(tab.url) || libraryUrl.test(tab.url?.split(/[?#]/)[0])) && untouched(tab, documentId);
+}
+
+// Let the diary's own router change sections without booting the entire app.
+// Only follow same-window links whose destination is the requested section.
+async function switchDiary(tab, name) {
+  if (!diaryUrl.test(tab.url)) return false;
+  const [attempt] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, documentIds: [savedWorkspace.documentId] }, world: 'ISOLATED',
+    func: (source, destination, label) => {
+      if (location.href !== source || globalThis.meshMcpInput?.revision !== 0) return 'changed';
+      const link = [...document.links].find(a => a.innerText.trim() === label &&
+        a.getClientRects().length && (!a.target || a.target === '_self') && !a.hasAttribute('download') &&
+        (a.href === destination || a.href === destination.replace('/homeworks/homeworks', '/homeworks')));
+      if (!link) return 'missing';
+      link.click();
+      return 'clicked';
+    }, args: [tab.url, routes[name], name],
+  });
+  if (attempt?.result === 'changed') throw new Error('Вкладка изменилась. Переход отменён.');
+  if (attempt?.result !== 'clicked') return false;
+  for (let i = 0; i < 12; i++) {
+    const current = await chrome.tabs.get(tab.id);
+    if (current.url?.split(/[?#]/)[0] === routes[name] || current.url?.startsWith(routes[name] + '/')) return true;
+    await delay(50);
+  }
+  if (!await untouched(tab, savedWorkspace.documentId)) throw new Error('Раздел Дневника изменился. Обновите снимок.');
+  return false;
+}
+
 async function section(name, options) {
   if (!Object.hasOwn(routes, name)) throw new Error('Неизвестный раздел Дневника.');
   await restoreWorkspace();
   const diary = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  const onExam = diary && isExam(diary.url);
-  let reusable = onExam && (await trackedTests())[diary.id] === true;
-  if (onExam && !reusable) {
+  const sectionUrl = diary?.url?.split(/[?#]/)[0];
+  const current = name === 'Расписание'
+    ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
+    : sectionUrl === routes[name];
+  if (current || await canNavigateWorkspace(diary)) {
     tabId = diary.id;
-    const exam = await read();
-    if (exam.status === 'page_loading_or_empty') throw new Error('Плеер ещё загружается. Повторите вызов Дневника после загрузки.');
-    reusable = (await trackedTests())[diary.id] === true;
-  }
-  if (diary && (diaryUrl.test(diary.url ?? '') || libraryUrl.test(diary.url?.split(/[?#]/)[0] ?? '') || reusable)) {
-    tabId = diary.id;
-    const url = new URL(diary.url);
-    const sectionUrl = url.origin + url.pathname;
-    const current = name === 'Расписание'
-      ? ['', '/day', '/week', '/month'].map(suffix => routes[name] + suffix).includes(sectionUrl)
-      : sectionUrl === routes[name];
     if (!current) {
-      await chrome.tabs.update(tabId, { url: routes[name] });
-      if (reusable) {
+      if (!await switchDiary(diary, name)) await chrome.tabs.update(tabId, { url: routes[name] });
+      if (isExam(diary.url)) {
         const owned = await trackedTests();
         delete owned[tabId];
         await chrome.storage.session.set({ backgroundTests: owned });
@@ -341,15 +453,16 @@ async function section(name, options) {
     await useWorkspace(tabId);
   }
   await waitForDiary(name);
-  return readAfterNavigation(options);
+  return readAfterNavigation({ brief: true, ...options });
 }
 
 async function readAfterNavigation(options, retries = 4, ready = view => view.status !== 'page_loading_or_empty') {
   const withMedia = options?.includeMedia === true || options?.includeImages === true;
   const probe = withMedia ? { ...options, includeImages: false, includeMedia: false } : options;
-  let view = await read(probe);
+  let view = await read(withMedia ? options : probe);
+  if (ready(view)) return view;
   for (let i = 0; !ready(view) && i < retries; i++) {
-    await delay(250);
+    await delay([60, 120, 220][i] ?? 300);
     view = await read(probe);
   }
   if (withMedia && ready(view)) return read(options);
@@ -369,11 +482,9 @@ async function openLibraryMaterial(material, search) {
   }
   await restoreWorkspace();
   const workspace = diaryTabId === undefined ? undefined : await chrome.tabs.get(diaryTabId).catch(() => undefined);
-  const originPath = workspace?.url?.split(/[?#]/)[0] ?? '';
   if (workspace && workspace.url === uri.href) {
     tabId = workspace.id;
-  } else if (workspace && !workspace.active && (libraryUrl.test(originPath) || diaryUrl.test(originPath) ||
-      isExam(originPath) && (await trackedTests())[workspace.id] === true)) {
+  } else if (workspace && !workspace.active && await canNavigateWorkspace(workspace)) {
     tabId = workspace.id;
     await chrome.tabs.update(tabId, { url: uri.href });
     const owned = await trackedTests();
@@ -404,7 +515,15 @@ async function openTestFromCard(tab, item, args, library = false) {
     const current = await chrome.tabs.get(tab.id);
     if (!current.pendingUrl && current.url === tab.url) throw error;
   }
-  if (launch?.result?.url) await chrome.tabs.update(tab.id, { url: launch.result.url });
+  if (launch?.result?.interrupted) {
+    throw new Error('Вы начали работать во вкладке МЭШ. Запуск теста отменён.');
+  }
+  if (launch?.result?.url) {
+    if (!await untouched(tab, savedWorkspace?.documentId)) {
+      throw new Error('Вкладка изменилась. Переход к тесту отменён.');
+    }
+    await chrome.tabs.update(tab.id, { url: launch.result.url });
+  }
   if (launch?.result?.blockedPath) {
     const target = new URL(launch.result.blockedPath);
     if (target.hostname === 'uchebnik.mos.ru') {
@@ -432,10 +551,15 @@ async function openTestFromCard(tab, item, args, library = false) {
   if (!view?.views.some(v => isExam(v.url))) {
     const frame = await chrome.webNavigation.getFrame({ tabId: tab.id, frameId: 0 }).catch(() => undefined);
     const host = frame?.url.startsWith('https://') ? new URL(frame.url).hostname : undefined;
-    await chrome.tabs.update(tab.id, { url: tab.url });
     const owned = await trackedTests();
     delete owned[tab.id];
     await chrome.storage.session.set({ backgroundTests: owned });
+    const current = await chrome.tabs.get(tab.id);
+    if (!frame || !/^https:\/\/(?:school|uchebnik)\.mos\.ru\/(?:viewer\/|api\/launcher\/|cms\/materials\/)/i.test(frame.url) ||
+        !await untouched(current, frame.documentId)) {
+      throw new Error('Вкладка изменилась или материал открылся в другом плеере. Страница оставлена открытой.');
+    }
+    await chrome.tabs.update(tab.id, { url: tab.url });
     await readAfterNavigation();
     throw new Error(`Материал не открылся в плеере тестов МЭШ${host ? ` (${host})` : ''}. Вкладка возвращена к карточке.`);
   }
@@ -467,6 +591,7 @@ async function act(method, args) {
   const result = await runDom(item.documentId, method, { ...args, index: item.index, pairIndex: pair?.index });
   if (result.url) {
     if (tab.id === diaryTabId && (diaryUrl.test(result.url) || libraryUrl.test(result.url.split(/[?#]/)[0]))) {
+      if (!await untouched(tab, savedWorkspace?.documentId)) throw new Error('Вкладка изменилась. Переход отменён.');
       await chrome.tabs.update(tab.id, { url: result.url });
     } else {
       const opened = await chrome.tabs.create({ url: result.url, windowId: tab.windowId, active: false });
@@ -474,7 +599,23 @@ async function act(method, args) {
       if (isExam(result.url)) await rememberTest(opened);
     }
   }
-  if (method === 'finish') await delay(100);
+  if (method === 'open' && diaryUrl.test(tab.url)) {
+    if (item.url?.includes('/homeworks/homeworks/')) {
+      const material = /выполнить (?:задание|тест)/iu.test(item.label);
+      await waitForPage(/^\/diary\/homeworks\//, material
+        ? /^(?:Перейти|Результат|Материал недоступен)$/imu
+        : /^(?:К уроку .+|Материалы|Ответ на домашнее задание)$/imu, material ? 1500 : 900);
+    } else if (/^(?:Ближайшие|Прошедшие)$/u.test(item.label)) {
+      await waitForDiary('Задания');
+    }
+  }
+  if (method === 'finish') {
+    const ready = /^Подтвердить$/iu.test(item.label)
+      ? /^Вы уверены, что хотите\s+завершить/imu
+      : item.dialog ? /^(?:Тест пройден|Ожидает проверки|Результаты прохождения)/imu
+        : /^(?:Вы уверены, что хотите|Тест пройден|Ожидает проверки|Результаты прохождения)/imu;
+    await waitForPage(/^\/exam\/challenge\//, ready, item.dialog ? 1400 : 450);
+  }
   if (method === 'open' && item.label === 'Открыть историю прохождений' && isExam(tab.url)) {
     await waitForPage(/^\/exam\/challenge\//, /^(?:Попытка №|Нет (?:попыток|прохождений))/imu, 1250);
     return readAfterNavigation();
@@ -581,7 +722,35 @@ async function answerQuestion(args) {
   return { ...view, answerOutcome: outcome };
 }
 
-async function dispatch({ method, args }) {
+// The bridge serializes calls. Keep independent cursors for readers, but
+// invalidate every snapshot of a document as soon as any client acts on it.
+const readers = new Map();
+let currentReader;
+async function dispatch(frame) {
+  const { session, method, args } = frame;
+  currentReader = session;
+  if (!session) return execute(frame);
+  const own = readers.get(session);
+  if (args.snapshotId && own?.snapshot?.snapshotId !== args.snapshotId) {
+    throw new Error('Снимок устарел. Прочитайте текущий экран.');
+  }
+  if (own && method !== 'section' && !args.challengeId) tabId = own.tabId;
+  snapshot = own?.snapshot;
+  readers.delete(session);
+  if (method !== 'read') {
+    for (const cursor of readers.values()) {
+      if (cursor.tabId === tabId || cursor.tabId === diaryTabId) cursor.snapshot = undefined;
+    }
+  }
+  try {
+    return await execute(frame);
+  } finally {
+    if (tabId !== undefined) readers.set(session, { tabId, snapshot });
+    if (readers.size > 8) readers.delete(readers.keys().next().value);
+  }
+}
+
+async function execute({ method, args }) {
   if (method === 'reloadExtension') {
     setTimeout(() => chrome.runtime.reload(), 150);
     return { reloading: true };
@@ -590,7 +759,7 @@ async function dispatch({ method, args }) {
     await restoreWorkspace();
     const [tabs, exams] = await Promise.all([chrome.tabs.query({}), trackedTests()]);
     const managed = tabs.filter(tab => tab.id === diaryTabId || Object.hasOwn(exams, tab.id));
-    return { total: tabs.length, managed: managed.length };
+    return { total: tabs.length, managed: managed.length, events: { ...tabEvents } };
   }
   if (method === 'read') {
     if (args.challengeId) {
@@ -629,16 +798,20 @@ async function connect() {
   const current = new WebSocket(endpoint);
   socket = current;
   let keepalive;
-  current.addEventListener('open', () => current.send(JSON.stringify({ token })));
+  current.addEventListener('open', () => current.send(JSON.stringify({ token, version: chrome.runtime.getManifest().version })));
   current.addEventListener('close', () => {
     socket = undefined;
+    readers.clear();
     snapshot = undefined;
     clearInterval(keepalive);
     showBadge('waiting');
+    // Fast reconnection after a bridge update. The alarm remains the long-term fallback.
+    if (current.wasConnected) setTimeout(() => void restoreReconnect().catch(() => {}), 1000);
   });
   current.addEventListener('message', async event => {
     const frame = JSON.parse(event.data);
     if (frame.connected) {
+      current.wasConnected = true;
       showBadge('connected');
       keepalive = setInterval(() => current.send('{"ping":true}'), 20000);
       return;
@@ -686,6 +859,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
 chrome.action.onClicked.addListener(tab => {
   if (!busy && meshUrl.test(tab.url ?? '')) {
     tabId = tab.id;
+    readers.clear();
     snapshot = undefined;
   }
   void chrome.storage.local.set({ enabled: true }).then(enableReconnect).catch(() => {

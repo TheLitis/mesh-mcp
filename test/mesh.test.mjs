@@ -140,7 +140,7 @@ test('сервер принимает MCP initialize и возвращает с�
   await client.connect(clientTransport(localData));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name), [
-    'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_open_library_material', 'mesh_read',
+    'mesh_status', 'mesh_open_diary', 'mesh_schedule', 'mesh_homework', 'mesh_open_library_material', 'mesh_read',
     'mesh_open_element', 'mesh_answer', 'mesh_answer_question', 'mesh_finish', 'mesh_close',
   ]);
   const schedule = await client.callTool({ name: 'mesh_schedule', arguments: {} });
@@ -268,6 +268,12 @@ globalThis.countSnapshotsFixture = () => {
   assert.equal(filtered.matchingControls, 1);
   assert.equal(control(filtered, 'Задания'), control(view, 'Задания'));
   assert.ok(JSON.stringify(filtered).length < JSON.stringify(view).length);
+  const peer = await fetch('http://127.0.0.1:' + mesh.listeningPort + '/call', {
+    method: 'POST', headers: { authorization: 'Bearer ' + await readToken() },
+    body: JSON.stringify({ method: 'read', session: 'second-client', args: {} }),
+  });
+  assert.equal(peer.status, 200);
+  assert.notEqual((await peer.json()).result.snapshotId, filtered.snapshotId);
   view = filtered;
   view = await act('open', view, 'Задания');
   assert.match(view.views[0].accessibility, /Электромагнитные колебания/);

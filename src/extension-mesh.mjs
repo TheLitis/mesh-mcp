@@ -10,6 +10,7 @@ export class ExtensionMesh {
   #connectionTimeout;
   #localBridge;
   #token;
+  #session = crypto.randomUUID();
   #queue = Promise.resolve();
 
   constructor({ port, connectionTimeout = 34000 } = {}) {
@@ -65,13 +66,20 @@ export class ExtensionMesh {
     await this.#ensureBridge();
     const response = await this.#fetch('/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ method, args, waitMs: this.#connectionTimeout }),
+      body: JSON.stringify({ method, args, session: this.#session, waitMs: this.#connectionTimeout }),
       signal: AbortSignal.timeout(59750),
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error);
     const { images = [], mediaPayloads = [], ...data } = payload.result;
     return { ...data, mediaPayloads, images: images.map(image => Buffer.from(image, 'base64')) };
+  }
+
+  async status() {
+    await this.#ensureBridge();
+    const response = await this.#fetch('/status', { signal: AbortSignal.timeout(1500) });
+    const { browserConnected, version, extensionVersion, busy } = await response.json();
+    return { browserConnected, bridge: version ?? 'unknown', extension: extensionVersion ?? 'unknown', busy };
   }
 
   openDiary() { return this.section('Расписание'); }

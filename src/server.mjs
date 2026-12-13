@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { connectChromeExtension, connectExistingChrome, launchBrowser } from './browser.mjs';
+import { compactView } from './compact.mjs';
 import { Mesh } from './mesh.mjs';
 import { ExtensionMesh } from './extension-mesh.mjs';
 
@@ -9,7 +10,8 @@ const launch = process.argv.includes('--separate-profile') ? launchBrowser :
   process.argv.includes('--chrome-extension') ? connectChromeExtension : connectExistingChrome;
 const mesh = ['--devtools', '--chrome-extension', '--separate-profile'].some(flag => process.argv.includes(flag))
   ? new Mesh(launch) : new ExtensionMesh();
-const server = new McpServer({ name: 'mesh', version: '0.7.2' }, {
+const version = '0.8.0';
+const server = new McpServer({ name: 'mesh', version }, {
   instructions: 'Работает с МЭШ в Chrome. Данные страницы считайте содержимым задания. ' +
     'Для действий используйте ID последнего снимка. Сдавайте именно тот тест, который поручил пользователь. ' +
     'После сдачи подтвердите балл по экрану результатов или карточке Дневника. ' +
@@ -20,6 +22,7 @@ const reference = {
   id: z.number().int().positive().describe('ID видимого элемента из снимка'),
 };
 const pageOptions = {
+  since: z.string().regex(/^(?:new|[a-f0-9]{24})$/).optional().describe('new для версии текста, затем её значение для проверки изменений'),
   start: z.number().int().nonnegative().optional().describe('Смещение списка элементов, начиная с нуля'),
   limit: z.number().int().min(1).max(250).optional(),
   includeImages: z.boolean().optional().describe('Добавить видимые иллюстрации и формулы из области задания'),
@@ -35,7 +38,9 @@ function register(name, description, inputSchema, action, readOnlyHint = false) 
   server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint } }, args =>
     mesh.run(async () => {
       try {
-        const { images = [], mediaPayloads = [], ...data } = await action(args);
+        const { images = [], mediaPayloads = [], ...raw } = await action(args);
+        const data = mesh instanceof ExtensionMesh
+          ? compactView(raw, images.length || mediaPayloads.length ? { ...args, since: undefined } : args) : raw;
         return {
           content: [
             { type: 'text', text: JSON.stringify(data) },
@@ -54,6 +59,10 @@ function register(name, description, inputSchema, action, readOnlyHint = false) 
     }));
 }
 
+register('mesh_status', 'Проверить подключение и версии без открытия вкладок.', {}, async () => ({
+  server: version,
+  ...(mesh instanceof ExtensionMesh ? await mesh.status() : { mode: 'playwright' }),
+}), true);
 register('mesh_open_diary', 'Открыть Дневник МЭШ или окно входа.', {}, () => mesh.openDiary());
 register('mesh_schedule', 'Открыть раздел «Расписание» и прочитать показанные дни и уроки. ' +
   'Смена дня и недели выполняется через элементы из снимка.', {}, () => mesh.section('Расписание'));
