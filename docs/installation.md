@@ -46,9 +46,9 @@
 **При переходе с исходников** отключите прежний автозапуск. Выполните в PowerShell из старой папки проекта
 
 ```powershell
-$bridge = ".\scripts\" +
-  "install-background-bridge.ps1"
-& $bridge -Remove
+$file = 'install-background' +
+  '-bridge.ps1'
+& ".\scripts\$file" -Remove
 ```
 
 После выхода и повторного входа в Windows проверьте команды запуска `mesh` в клиентах. Если они указывают на прежний проект, удалите именно эти записи командами из раздела «Удаление». Установите пакет и загрузите расширение из новой папки.
@@ -83,11 +83,14 @@ $bridge = ".\scripts\" +
 
 ```powershell
 codex mcp remove mesh
-claude mcp remove --scope user mesh
-$scripts = Join-Path $env:LOCALAPPDATA `
-  'MeshMcp\app\scripts'
-$bridge = Join-Path $scripts `
-  'install-background-bridge.ps1'
+claude mcp remove `
+  --scope user mesh
+
+$root = $env:LOCALAPPDATA
+$dir = 'MeshMcp\app\scripts'
+$file = 'install-background' +
+  '-bridge.ps1'
+$bridge = "$root\$dir\$file"
 powershell.exe -NoProfile `
   -ExecutionPolicy Bypass `
   -File $bridge -Remove

@@ -48,8 +48,8 @@
 {
   "snapshotId": "…",
   "answers": [
-    {"id": 14, "value": "Да"},
-    {"id": 15, "value": "Нет"}
+    {"id":14, "value":"Да"},
+    {"id":15, "value":"Нет"}
   ]
 }
 ```

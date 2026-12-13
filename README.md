@@ -17,10 +17,10 @@
 <p align="center">
   <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.10.0/Mesh-MCP-0.10.0-win-x64.zip"><img src="docs/media/download.png" width="342" alt="Скачать МЭШ MCP 0.10.0 для Windows x64 в формате ZIP"></a>
   <br>
-  <a href="#установка">Установка</a> · <a href="#дневник">Дневник</a> · <a href="#вопросы-и-ответы">Вопросы и ответы</a> · <a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Релиз</a>
+  <a href="#установка">Установка</a> · <a href="#дневник">Дневник</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="https://github.com/TheLitis/mesh-mcp/releases/latest">Релиз</a>
 </p>
 
-## ЦДЗ по физике · видео на 36 секунд
+## ЦДЗ по физике · 36 с
 
 https://github.com/user-attachments/assets/3e33f8cf-89c9-4d45-b1b5-60869b4cc366
 
