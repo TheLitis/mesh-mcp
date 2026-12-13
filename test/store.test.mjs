@@ -81,9 +81,13 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   await bridge.close();
   bridge = await startBridge(port,config);
   context = await launch();
-  // Chrome can restore the settings tab itself during profile startup.
-  const again = findOptions() ?? await context.newPage();
-  if (again.url() !== options) await again.goto(options, { waitUntil: 'commit' });
+  // Ask Chrome to open or reuse the settings page. A second page.goto()
+  // here races its own navigation when the profile restores a blank tab.
+  const background = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  await background.evaluate(() => chrome.runtime.openOptionsPage());
+  for (let i = 0; i < 80 && !findOptions(); i++) await sleep(100);
+  const again = findOptions();
+  assert.ok(again, 'Chrome did not reopen the connection page');
   await again.getByText('Подключено',{exact:true}).waitFor({timeout:8000});
   assert.ok((await status()).browserConnected);
 
@@ -100,6 +104,42 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
   assert.equal(await popup.locator('#version').textContent(), 'v' + manifest.version);
   assert.equal(await popup.locator('#diary').getAttribute('href'), 'https://school.mos.ru/diary/schedules');
   assert.ok(!(await popup.locator('body').textContent()).includes(stored.storePair.token));
+  // A standalone 376px fixture cannot catch Chrome's popup autosizing loop.
+  // Read the actual toolbar window from another same-extension page.
+  await popup.bringToFront();
+  await background.evaluate(() => chrome.action.openPopup());
+  await popup.waitForFunction(() => {
+    const view = chrome.extension.getViews({ type:'popup' })[0];
+    return view?.document.body?.dataset.state === 'connected' && view.innerWidth >= 340;
+  }, null, {timeout:5000});
+  const realSize = await popup.evaluate(() => {
+    const view = chrome.extension.getViews({ type:'popup' })[0];
+    const size = [view.innerWidth, view.innerHeight, view.document.body.scrollWidth];
+    view.close();
+    return size;
+  });
+  assert.ok(realSize[2] <= realSize[0] && realSize[1] > 200 && realSize[1] <= 600);
+  for (const width of [225, 226, 304, 320, 344, 368]) {
+    await popup.setViewportSize({ width, height:600 });
+    const check = await popup.evaluate(() => {
+      const details = document.querySelector('details');
+      details.open = true;
+      const container = document.body.getBoundingClientRect();
+      const bounds = ['#diary','#pause','#address','footer','dl'].every(id => {
+        const node = document.querySelector(id);
+        const box = node.getBoundingClientRect();
+        return box.right <= container.right && box.left >= 0 && node.scrollWidth <= node.clientWidth;
+      });
+      const sky = new Image();
+      sky.src = 'sky.png';
+      return sky.decode().then(() => ({
+        width: document.documentElement.scrollWidth,
+        bounds, artwork: sky.naturalWidth,
+      }));
+    });
+    assert.deepEqual(check, {width, bounds:true, artwork:800});
+  }
+  await popup.locator('summary').click();
   // Only the toolbar panel can pause. The pairing page gets read and resume only.
   await again.evaluate(() => chrome.runtime.sendMessage({type:'pause'}).catch(() => undefined));
   assert.ok((await status()).browserConnected);

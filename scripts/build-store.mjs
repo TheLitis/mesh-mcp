@@ -10,7 +10,7 @@ export async function buildStore(out) {
   await mkdir(join(pkg, 'icons'));
   // An allowlist deliberately excludes the installed profile's connection.json.
   for (const file of ['dom.js', 'worker.js', 'assessment.js', 'launch.js', 'media.js',
-    'popup.html', 'popup.js', 'popup.css', 'icons/icon16.png', 'icons/icon32.png',
+    'sky.png', 'popup.html', 'popup.js', 'popup.css', 'icons/icon16.png', 'icons/icon32.png',
     'icons/icon48.png', 'icons/icon128.png']) {
     await copyFile(join(root, 'extension', file), join(pkg, file));
   }
@@ -42,14 +42,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const promo = await context.newPage();
     await promo.setViewportSize({ width: 440, height: 280 });
     const mark = await readFile(join(root, 'docs/media/logo.svg'), 'utf8');
+    const sky = (await readFile(join(dir, 'sky.png'))).toString('base64');
     await promo.setContent(`<style>
-      body { background:#0b152d; margin:0; color:white; font:21px/1.36 "Segoe UI",sans-serif; padding:33px }
-      svg { width:62px; height:62px }
-      h1 { margin:16px 0 5px; font-size:42px; letter-spacing:-1.5px }
-      strong { color:#70efd1; font-weight:600 }
-      aside { position:absolute; width:310px; height:310px; top:-190px; right:-185px; border:2px dashed #70efd173;
-        border-radius:50%; box-shadow:0 0 0 27px #0b152d, 0 0 0 28px #70efd150, 0 0 0 56px #0b152d, 0 0 0 57px #70efd133 }
-    </style><aside></aside>${mark}<h1>МЭШ MCP</h1>Дневник и тесты МЭШ<br>в <strong>Codex</strong> и <strong>Claude Code</strong>`);
+      body { background:linear-gradient(90deg,#091a41 12%,#091a41ec 44%,transparent 71%),
+        url("data:image/png;base64,${sky}") 44px center / auto 100% no-repeat #091a41;
+        margin:0; color:white; font:16px/1.35 "Segoe UI",sans-serif; padding:28px }
+      svg { width:34px; height:34px }
+      header { display:flex; align-items:center; gap:10px; font-size:20px; font-weight:700 }
+      h1 { margin:35px 0 17px; font-size:31px; letter-spacing:-1.3px; line-height:1.1 }
+      strong { color:#70efd1; font-weight:700 }
+    </style><header>${mark} МЭШ MCP</header><h1>Домашние<br>задания <strong>в чате</strong></h1>Codex · Claude Code`);
     await promo.screenshot({ path: join(out, 'promo.png') });
   } finally { await context.close(); }
   console.log(out);

@@ -86,7 +86,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $app -Recurse
-    foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js','popup.html','popup.css','popup.js')) {
+    foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js','sky.png','popup.html','popup.css','popup.js')) {
         Copy-Item -LiteralPath (Join-Path $repo "extension\$file") -Destination $extension
     }
     $icons = New-Item -ItemType Directory -Path (Join-Path $extension 'icons')

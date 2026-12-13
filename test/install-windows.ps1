@@ -82,7 +82,7 @@ else process.exit(2);
         }
     }
     Invoke-TestSetup
-    foreach ($asset in 'popup.js','popup.html','popup.css','icons\icon16.png','icons\icon32.png','icons\icon48.png','icons\icon128.png') {
+    foreach ($asset in 'popup.js','sky.png','popup.html','popup.css','icons\icon16.png','icons\icon32.png','icons\icon48.png','icons\icon128.png') {
         if (!(Test-Path -LiteralPath (Join-Path $root "app\extension\$asset"))) { throw "Missing $asset" }
     }
     # Exercise the actual WPF worker against disposable clients. No shell, Chrome, clipboard or HKCU.

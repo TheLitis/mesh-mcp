@@ -1,6 +1,6 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
-body { margin: 0; background: #eef3f8; color: #0b152d; font: 16px/1.5 "Segoe UI", sans-serif }
+body { margin: 0; background: linear-gradient(155deg,#e9effb,#f9fbff 60%,#eff6ff); min-height: 100vh; color: #0b152d; font: 16px/1.5 "Segoe UI", sans-serif }
 main { width: min(980px, 94%); margin: clamp(20px,12vh,130px) auto }
 header, .entry { display: flex; align-items: center; gap: 12px }
 header { font-weight: 700; font-size: 22px; margin-bottom: 26px }
@@ -8,10 +8,10 @@ header { font-weight: 700; font-size: 22px; margin-bottom: 26px }
 #state.online { background: #b7f4df; color: #085843 }
 section { display: grid; grid-template-columns: 41% 59%; background: white; border-radius: 24px; box-shadow: 0 16px 48px #13284410 }
 .intro, .steps { padding: clamp(24px, 4vw, 46px); min-width: 0 }
-.intro { border-radius: 24px 0 0 24px; background: #0b152d; color: #c4d2ec; font-size: 18px }
+.intro { border-radius: 24px 0 0 24px; background: #091a41; color: #d3e2ff; font-size: 17px; position: relative; overflow: hidden; padding-bottom: 195px }
 .tag { color: #70efd1; letter-spacing: 2px; text-transform: uppercase; font-size: 12px; font-weight: 700; margin: 0 }
 h1 { font-size: clamp(27px, 3.5vw, 40px); line-height: 1.12; color: white; letter-spacing: -1.2px; margin: 20px 0 }
-svg { width: 100%; display: block; margin-top: 40px }
+.sky { position:absolute; bottom:0; left:0; width:100%; min-height:180px; object-fit:cover; mask-image:linear-gradient(transparent,black 25%) }
 .steps { align-self: center }
 h2 { margin: 0; font-size: 26px; letter-spacing: -.5px; line-height: 1.25 }
 #detail:empty, #info:empty { margin: 0 }
@@ -23,9 +23,9 @@ a { color: #006858; text-underline-offset: 3px }
 label { display: block; font-weight: 650; margin-bottom: 8px }
 input, button, #diary { font: inherit; border-radius: 10px; padding: 12px 16px }
 input { flex: 1; min-width: 0; border: 1px solid #8494ac }
-button, #diary { color: white; background: #0b152d; border: none; cursor: pointer; font-weight: 600 }
+button, #diary { color: white; background: #2859e7; border: none; cursor: pointer; font-weight: 600 }
 #diary { display: inline-block; margin-top: 8px; text-decoration: none }
-button:hover, #diary:hover { background: #144858 }
+button:hover, #diary:hover { background: #1642c5 }
 button:disabled { opacity: .6 }
 :focus-visible { outline: 3px solid #147e73; outline-offset: 3px }
 footer { font-size: 14px; color: #455872; margin: 24px 8px }
@@ -33,11 +33,12 @@ footer { font-size: 14px; color: #455872; margin: 24px 8px }
 @media (max-width: 775px) {
   main { margin-top: 20px }
   section { display: block }
-  .intro { border-radius: 24px 24px 0 0; font-size: 16px }
-  .intro p { margin-bottom: 0 }
-  svg { display: none }
+  .intro { border-radius: 24px 24px 0 0; font-size: 16px; padding-bottom: 24px; background: linear-gradient(90deg, #091a41 45%, transparent), url("sky.png") center right / auto 100% no-repeat #091a41 }
+  .intro p { margin-bottom: 0; max-width: 53% }
+  .sky { display: none }
   header { gap: 7px; font-size: 17px; margin-bottom: 16px; flex-wrap: wrap }
   #state { font-size: 12px; padding: 5px 9px }
   h2 { font-size: 23px }
 }
+@media (max-width: 600px) { .intro { background: #091a41; padding-bottom: 155px } .intro p { max-width: none } .sky { display:block; height: 150px; min-height:0; object-position: center 41% } }
 @media (max-width: 500px) { .entry { align-items: stretch; flex-direction: column } }

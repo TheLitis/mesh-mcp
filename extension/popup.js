@@ -9,25 +9,26 @@ const actions = {
   finish: 'Завершение теста', openLibraryMaterial: 'Открытие материала', request: 'Запрос клиента',
 };
 const states = {
-  connected: ['Подключено', 'Попросите Codex или Claude Code показать расписание или задания на сегодня.', 'Ждём запроса', 'M37 50l9 9 17-18'],
-  running: ['Идёт запрос', 'Дождитесь результата в клиенте. После этого можно поставить связь на паузу.', '', 'M32 50h9l5-12 8 24 5-12h9'],
-  paused: ['На паузе', 'Запросы отключены. Пауза сохранится даже после перезапуска Chrome.', 'Остановлена', 'M44 40v20M56 40v20', 'Возобновить'],
-  waiting: ['Нет связи', 'Запустите МЭШ MCP в Windows. Убедитесь, что другая копия расширения отключена.', 'Автоповтор', 'M50 38v14m0 9v1', 'Повторить сейчас'],
-  unpaired: ['Нужен код', 'Запустите Pair.cmd из пакета для Windows. Введите код на странице подключения.', 'Нет привязки', 'M51 46a7 7 0 1 1 4 5L43 63l-5-5 5-5', 'Настроить подключение'],
-  connecting: ['Подключение', 'Ждём подтверждения от сервера на этом компьютере.', 'Проверка связи', 'M38 50h1m11 0h1m11 0h1', 'Подключение…'],
-  error: ['Сбой запроса', 'Связь с сервером есть. Откройте ответ в клиенте и проверьте состояние страницы.', 'Ошибка', 'M40 40l20 20m0-20L40 60'],
-  setup: ['Нет настроек', 'Проверьте установку МЭШ MCP и перезагрузите расширение в Chrome.', 'Недоступна', 'M50 38v14m0 9v1', 'Проверить снова'],
+  connected: ['Подключено', 'Спросите в чате, что задали на завтра.', 'Ждём запроса'],
+  running: ['Идёт запрос', 'Работаем с МЭШ', 'В работе'],
+  paused: ['На паузе', 'Новые запросы отключены до возобновления связи.', 'Пауза', 'Возобновить'],
+  waiting: ['Нет связи', 'Проверьте, запущен ли МЭШ MCP на компьютере.', 'Автоповтор', 'Повторить'],
+  unpaired: ['Нужен код', 'Откройте Pair.cmd из пакета для Windows и введите код в настройках.', 'Нет привязки', 'Ввести код'],
+  connecting: ['Подключение', 'Проверяем связь с компьютером.', 'Проверка связи', 'Подключение…'],
+  error: ['Сбой запроса', 'Проверьте ответ в чате перед повторной попыткой.', 'Ошибка'],
+  setup: ['Нет настроек', 'Проверьте установку и перезагрузите расширение в Chrome.', 'Недоступно', 'Проверить снова'],
 };
 
 function render({ state, activity }) {
-  const [title, description, status, symbol, label] = states[state];
-  document.body.dataset.state = state;
-  if ($('h1').textContent !== title) {
+  const [title, description, status, label] = states[state];
+  const operation = actions[activity];
+  const prompt = state === 'running' && operation ? operation + '…' : description;
+  if (document.body.dataset.state !== state) {
+    document.body.dataset.state = state;
     $('h1').textContent = title;
-    $('#description').textContent = description;
-    $('#symbol').setAttribute('d', symbol);
   }
-  $('#activity').textContent = actions[activity] || status;
+  if ($('#description').textContent !== prompt) $('#description').textContent = prompt;
+  $('#activity').textContent = operation || status;
   $('#diary').hidden = Boolean(label);
   $('#action').hidden = !label;
   $('#action').textContent = label || '';
