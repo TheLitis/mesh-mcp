@@ -8,7 +8,12 @@ function Test-ManagedRuntime([string] $Path) {
 }
 
 function Get-MeshStartup {
-    $line = Get-ItemPropertyValue -Path $runKey -Name $runEntry -ErrorAction SilentlyContinue
+    if (!(Test-Path -LiteralPath $runKey)) { return }
+    # Windows PowerShell 5.1 can throw on a missing named value even with
+    # SilentlyContinue. RegistryKey.GetValue returns null on first install.
+    $key = Get-Item -LiteralPath $runKey -ErrorAction Stop
+    try { $line = $key.GetValue($runEntry, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+    finally { $key.Close() }
     if ($line) {
         $launcher = Join-Path $app 'scripts\start-bridge.vbs'
         $pattern = '^"[^"]+\\wscript\.exe" "' + [regex]::Escape($launcher) + '" "([^"]+)"$'
