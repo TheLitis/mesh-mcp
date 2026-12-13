@@ -45,6 +45,20 @@ claude mcp add --scope user --transport stdio mesh -- $meshNode $meshServer
 
 На Windows выполните `powershell.exe -NoProfile -File scripts/windows/Build.ps1`. Архив и файл SHA-256 появятся в `output\release`.
 
+## Визуальная проверка
+
+Запустите из корня проекта в Windows PowerShell
+
+```powershell
+powershell.exe -STA -NoProfile `
+  -ExecutionPolicy Bypass `
+  -File test/render-windows.ps1
+```
+
+В `output/gui-review` появятся пять экранов мастера с тестовыми данными. Сравните их с [инструкцией](docs/installation.md). Для панели Chrome проверьте подключение, активный запрос, паузу и отсутствие связи. Тесты расширения используют отдельный профиль.
+
+Для иллюстраций используйте [знак проекта](docs/media/logo.svg), тёмно-синий `#0B152D` и мятный `#70EFD1`. При замене анимаций обновите одноимённые статические PNG в `assets/motion`. Проверьте README при ширине экрана 390 пикселей и с включённым сокращением движения. Не публикуйте данные профиля, ссылки на попытки и ключи подключения.
+
 ## Перед запросом на слияние
 
 Опишите изменившийся сценарий, версию Chrome и выполненные проверки. Для ошибок плеера приложите короткий обезличенный пример HTML или воспроизведение на локальной странице. Пользуйтесь [формой ошибки](https://github.com/TheLitis/mesh-mcp/issues/new?template=bug.yml) и правилами [публикации диагностических данных](SECURITY.md).
