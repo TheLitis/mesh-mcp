@@ -112,3 +112,45 @@ test('смешанная таблица различает поле, списо�
   assert.equal(await page.locator('input').inputValue(), '4');
   assert.equal(await page.locator('select').inputValue(), 'кг');
 });
+
+test('четыре списка таблицы принимают подписи из соседнего с радио текстового узла', async t => {
+  const { page, read, invoke, submit } = await fixture(t, 'table', 'Заполните пустые ячейки таблицы', `
+    <style>td{width:120px;height:24px;cursor:pointer}</style>
+    <table><tbody></tbody></table><aside></aside>
+    <script>
+      const state = ['', '', '', ''];
+      const redraw = () => {
+        const body = document.querySelector('tbody');
+        body.innerHTML = state.map((s, i) => '<tr><th>Строка ' + i + '</th><td><span>' + s + '</span></td></tr>').join('');
+        body.querySelectorAll('td').forEach((cell, i) => cell.onmousedown = () => {
+          const popover = document.querySelector('aside');
+          const labels = ['Первый', 'Второй', 'Третий', 'Четвёртый'];
+          if (window.duplicates) labels.push('Первый');
+          popover.innerHTML = labels.map(label => '<div><input type="radio" name="item"><span>' + label + '</span></div>').join('');
+          popover.querySelectorAll('input').forEach((input, j) => input.onchange = () => {
+            state[i] = labels[j];
+            if (window.reset && i === 3) state[0] = '';
+            redraw();
+          });
+        });
+      };
+      redraw();
+    </script>`);
+  const batch = async () => {
+    const controls = await read();
+    return ['Первый', 'Второй', 'Третий', 'Четвёртый'].map((value, i) =>
+      ({ index: controls.find(c => c.kind === 'combobox' && c.label === 'Строка ' + i).index, value }));
+  };
+  await page.evaluate(() => { window.duplicates = true; });
+  const ambiguous = await invoke('answerQuestion', { answers: await batch() });
+  assert.equal(ambiguous.saved, false);
+  assert.equal(ambiguous.applied, 0);
+  await page.evaluate(() => { window.duplicates = false; window.reset = true; });
+  const reset = await invoke('answerQuestion', { answers: await batch() });
+  assert.equal(reset.saved, false);
+  assert.equal(reset.applied, 4, JSON.stringify(reset));
+  assert.equal(await page.evaluate(() => window.saved), 0);
+  await page.evaluate(() => { window.reset = false; state.fill(''); redraw(); });
+  await submit(await batch());
+  assert.deepEqual(await page.locator('td').allTextContents(), ['Первый', 'Второй', 'Третий', 'Четвёртый']);
+});

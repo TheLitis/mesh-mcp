@@ -126,6 +126,25 @@ export async function meshDom(method, args) {
     return [...new Set(result)].slice(0, 15);
   }
 
+  const choiceSelector = 'input[type=radio],[role=radio],[role=option]';
+  function optionText(element) {
+    // The table player places the visible text next to an unlabelled radio.
+    // Never use a container that contains several choices.
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      if (node !== element && node.querySelectorAll(choiceSelector).length !== 1) break;
+      const text = normalize(node.getAttribute('aria-label') || node.innerText);
+      if (text) return text;
+    }
+    return '';
+  }
+  function openCombo(element) {
+    const target = element.matches('td,[role=cell]')
+      ? element.querySelector('[role=combobox], [aria-haspopup], [tabindex], button, select') ||
+        element.firstElementChild || element
+      : element;
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    target.click();
+  }
   function describe(element) {
     const input = element instanceof HTMLInputElement ? element : element.querySelector('input');
     const kind = input?.type || element.getAttribute('role') || element.localName;
@@ -155,6 +174,7 @@ export async function meshDom(method, args) {
     const label = [
       dropTarget ? timelineDate(element) : '', element.getAttribute('aria-label'), labelled, formLabel,
       nativeField ? fieldLabel : '', element.innerText,
+      table && element.matches(choiceSelector) ? optionText(element) : '',
       element.getAttribute('placeholder'), element.title, kind === 'submit' ? element.value : '',
       dropdown ? rowLabel : '', isMatch ? element.getAttribute('alt') : '',
       isMatch ? element.querySelector('img')?.getAttribute('alt') : '',
@@ -445,6 +465,9 @@ export async function meshDom(method, args) {
     // Validate the entire batch before touching the page. A navigational button
     // can share the same snapshot with the answer controls.
     const ordinary = [];
+    const tableCells = new Map();
+    const cellSelector = 'td,[role=cell]';
+    const cells = () => Array.from(document.querySelectorAll(cellSelector)).filter(targetVisible);
     for (const [position, answer] of args.answers.entries()) {
       const { index, pairIndex, value } = answer;
       const source = snapshot.entries[index];
@@ -458,7 +481,21 @@ export async function meshDom(method, args) {
           (fill || timeline || hasConnectors(answer));
       } else if (valid) {
         if (typeof value === 'string') {
-          accepted = data.editable || data.options?.filter(option => option.label === value).length === 1;
+          if (table && data.kind === 'combobox' && !data.editable && normalize(value)) {
+            const cell = source.element.closest(cellSelector);
+            const position = cells().indexOf(cell);
+            if (position >= 0 && !Array.from(tableCells.values()).some(c => c.position === position)) {
+              const row = normalize(cell.parentElement.firstElementChild?.innerText);
+              const resolve = () => {
+                const current = cells()[position];
+                if (current && normalize(current.parentElement.firstElementChild?.innerText) === row) return current;
+              };
+              tableCells.set(index, { position, resolve });
+              accepted = true;
+            }
+          } else {
+            accepted = data.editable || data.options?.filter(option => option.label === value).length === 1;
+          }
         } else {
           accepted = value === undefined ? choices.includes(data.kind) :
             typeof value === 'boolean' && data.kind === 'checkbox';
@@ -488,6 +525,10 @@ export async function meshDom(method, args) {
     };
     const confirmed = ({ index, value }) => {
       const entry = snapshot.entries[index];
+      if (tableCells.has(index)) {
+        const cell = tableCells.get(index).resolve();
+        return Boolean(cell && normalize(cell.innerText) === normalize(value));
+      }
       if (!entry.element.isConnected && (!isField(entry) || !rebindFields())) return false;
       const { element, data } = entry;
       if (data.options) {
@@ -571,6 +612,32 @@ export async function meshDom(method, args) {
       observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
       check();
     });
+    const selectTableValue = async answer => {
+      if (confirmed(answer)) return;
+      const cell = tableCells.get(answer.index).resolve();
+      const entry = snapshot.entries[answer.index];
+      const trigger = cell?.contains(entry.element) ? entry.element : cell;
+      const live = trigger && describe(trigger);
+      if (!live || live.kind !== 'combobox' || live.disabled || live.href || live.label !== entry.data.label) {
+        throw new Error('Ячейка изменилась. Обновите снимок таблицы.');
+      }
+      const choices = () => Array.from(document.querySelectorAll(choiceSelector)).filter(targetVisible);
+      const previous = new Map(choices().map(option => [option, optionText(option)]));
+      const matches = () => choices().filter(option => {
+        const text = optionText(option);
+        return text === normalize(answer.value) && previous.get(option) !== text &&
+          !option.matches(':disabled,[aria-disabled=true]') && !option.closest('a[href]');
+      });
+      openCombo(trigger);
+      await settleEvent();
+      if (!await waitForChange(() => matches().length > 0) || !currentQuestion()) {
+        throw new Error('МЭШ не показала указанный вариант в списке ячейки.');
+      }
+      const options = matches();
+      if (options.length !== 1) throw new Error('Вариант в списке ячейки неоднозначен.');
+      options[0].click();
+      if (!await waitForChange(() => confirmed(answer))) throw new Error('МЭШ не подтвердила выбор в ячейке.');
+    };
     const move = async (source, target) => {
       const index = snapshot.entries.length;
       snapshot.entries.push({ element: source, data: describe(source) }, { element: target, data: describe(target) });
@@ -750,6 +817,8 @@ export async function meshDom(method, args) {
           if (!confirmed) return finish(applied, false, false, snapshot.inputRevision !== inputRevision()
             ? interrupted : 'МЭШ не отобразила связь. Ответ не сохранён.');
           verified.push(answer);
+        } else if (tableCells.has(answer.index)) {
+          await selectTableValue(answer);
         } else {
           const entry = snapshot.entries[answer.index];
           if (isField(entry) && !entry.element.isConnected && !rebindFields()) {
@@ -961,12 +1030,7 @@ export async function meshDom(method, args) {
   }
   if (current.opensTab) return { url: current.href };
   if (current.kind === 'combobox') {
-    const target = element.matches('td,[role=cell]')
-      ? element.querySelector('[role=combobox], [aria-haspopup], [tabindex], button, select') ||
-        element.firstElementChild || element
-      : element;
-    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
-    target.click();
+    openCombo(element);
     return {};
   }
   element.click();
