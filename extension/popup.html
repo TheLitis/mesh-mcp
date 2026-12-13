@@ -5,10 +5,39 @@
 <link rel="stylesheet" href="popup.css">
 <header>
   <img src="icons/brand.png" width="144" height="30" alt="МЭШ mcp">
+  <svg class="flight" viewBox="0 0 220 104" aria-hidden="true">
+    <defs>
+      <linearGradient id="top" x2=".2" y2="1">
+        <stop offset=".34" stop-color="#fff"/><stop offset="1" stop-color="#caf6ff"/>
+      </linearGradient>
+      <linearGradient id="wing" x2=".9" y2=".6">
+        <stop offset=".53" stop-color="#fff"/><stop offset="1" stop-color="#53edcd"/>
+      </linearGradient>
+      <linearGradient id="crease">
+        <stop stop-color="#2755e9"/><stop offset=".55" stop-color="#8edfff"/>
+      </linearGradient>
+    </defs>
+    <path class="trail" d="M1 92C24 96 77 91 71 68C66 47 28 81 70 81Q91 81 120 58"/>
+    <g class="plane">
+      <path d="M125 54 196 8 130 77Z" fill="url(#crease)"/>
+      <path d="M130 77 136 59 147 61Z" fill="#163a99"/>
+      <path class="upper" d="M96 43 196 8 125 54Z" fill="url(#top)"/>
+      <path class="lower" d="M136 59 196 8 153 89Z" fill="url(#wing)"/>
+    </g>
+  </svg>
 </header>
 <main>
   <section role="status" aria-atomic="true">
-    <h1>Проверяем связь</h1>
+    <h1>
+      <svg class="signal" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="11"/>
+        <path class="check" d="m7 12 3.2 3.3L17 8.6"/>
+        <path class="spinner" d="M12 5a7 7 0 1 1-7 7"/>
+        <path class="hold" d="M9 8v8m6-8v8"/>
+        <path class="issue" d="M12 7v5.5m0 4h.01"/>
+      </svg>
+      <span>Проверяем связь</span>
+    </h1>
     <p id="description"></p>
   </section>
   <div class="actions">

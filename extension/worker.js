@@ -171,8 +171,32 @@ async function reuseQuiz(launched) {
   return true;
 }
 
-function showBadge(state, next) {
+// Only an open toolbar panel needs live updates. Keep the port read-only and
+// expose just these short status codes, never URLs, answers or page content.
+const panels = new Set();
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'panel' || port.sender?.id !== chrome.runtime.id ||
+      port.sender.url !== chrome.runtime.getURL('popup.html')) return;
+  panels.add(port);
+  port.onDisconnect.addListener(() => panels.delete(port));
+});
+
+function notifyPanels(confirmation) {
+  for (const port of panels) {
+    try { port.postMessage({ state: connectionState, activity, confirmation }); }
+    catch { panels.delete(port); } // Chrome may already have closed the popup.
+  }
+}
+
+function showActivity(stage) {
+  if (connectionState !== 'running') return;
+  activity = stage;
+  notifyPanels();
+}
+
+function showBadge(state, next, confirmation) {
   connectionState = state;
+  notifyPanels(confirmation);
   clearTimeout(badgeTimer);
   const { text, color, title } = badges[state];
   void chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
@@ -466,6 +490,7 @@ async function section(name, options) {
     await useWorkspace(tabId);
   }
   await waitForDiary(name);
+  showActivity(name === 'Расписание' ? 'schedule' : 'homework');
   return readAfterNavigation({ brief: true, ...options });
 }
 
@@ -727,6 +752,7 @@ async function answerQuestion(args) {
     }
   }
   outcome ??= await runDom(documentId, 'answerQuestion', { ...args, answers, order });
+  showActivity(outcome.advanced ? 'nextQuestion' : 'read');
   const options = { brief: true, includeText: !outcome.saved || outcome.advanced,
     ...(outcome.advanced && { includeMedia: args.includeMedia }) };
   const view = outcome.advanced
@@ -804,6 +830,14 @@ async function connectionSettings() {
   return response.json();
 }
 
+// Successful transport alone does not mean that an answer has been saved,
+// a grade is available or even that the page has finished loading.
+function confirmationFor(method, view) {
+  if (method === 'answerQuestion' && view.answerOutcome?.saved) return 'saved';
+  if (method === 'finish' && view.result?.status === 'graded') return 'graded';
+  if (['read', 'section'].includes(method) && view.status === 'ok') return 'read';
+}
+
 function connect(token) {
   showBadge('connecting');
   const current = new WebSocket(endpoint);
@@ -839,9 +873,13 @@ function connect(token) {
     showBadge('running');
     const { id } = frame;
     let failed = false;
+    let confirmation;
     try {
       const result = await dispatch(frame);
-      if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id, result }));
+      if (current.readyState === WebSocket.OPEN) {
+        current.send(JSON.stringify({ id, result }));
+        confirmation = confirmationFor(frame.method, result);
+      }
     } catch (error) {
       failed = true;
       if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id, error: error.message }));
@@ -850,7 +888,7 @@ function connect(token) {
       activity = undefined;
       if (socket === current && current.readyState === WebSocket.OPEN) {
         if (failed) showBadge('error', 'connected');
-        else showBadge('connected');
+        else showBadge('connected', undefined, confirmation);
       }
     }
   });

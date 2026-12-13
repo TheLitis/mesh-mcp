@@ -1,45 +1,74 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
-body { margin: 0; background: linear-gradient(155deg,#e9effb,#f9fbff 60%,#eff6ff); min-height: 100vh; color: #0b152d; font: 16px/1.5 "Segoe UI", sans-serif }
-main { width: min(980px, 94%); margin: clamp(20px,12vh,130px) auto }
+body { margin: 0; background: radial-gradient(ellipse at 30% 0%, #e1edff, transparent 70%), #f5f8ff; min-height: 100vh; color: #0b1936; font: 17px/1.5 "Segoe UI", sans-serif; display: grid; align-items: center }
+main { width: min(1096px, 94%); margin: 36px auto }
 header, .entry { display: flex; align-items: center; gap: 12px }
 header { font-weight: 700; font-size: 22px; margin-bottom: 26px }
-#state { margin-left: auto; background: #dee6f1; font-size: 14px; padding: 6px 15px; border-radius: 20px; color: #394d69 }
-#state.online { background: #b7f4df; color: #085843 }
-section { display: grid; grid-template-columns: 41% 59%; background: white; border-radius: 24px; box-shadow: 0 16px 48px #13284410 }
-.intro, .steps { padding: clamp(24px, 4vw, 46px); min-width: 0 }
-.intro { border-radius: 24px 0 0 24px; background: #091a41; color: #d3e2ff; font-size: 17px; position: relative; overflow: hidden; padding-bottom: 195px }
-.tag { color: #70efd1; letter-spacing: 2px; text-transform: uppercase; font-size: 12px; font-weight: 700; margin: 0 }
-h1 { font-size: clamp(27px, 3.5vw, 40px); line-height: 1.12; color: white; letter-spacing: -1.2px; margin: 20px 0 }
-.sky { position:absolute; bottom:0; left:0; width:100%; min-height:180px; object-fit:cover; mask-image:linear-gradient(transparent,black 25%) }
+#state { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 6px 8px; color: #394d69 }
+#state::before { content: ""; width: 9px; height: 9px; background: currentColor; border-radius: 50%; box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 11%, transparent) }
+body:is([data-state="unpaired"], [data-state="paused"]) #state { color: #955000 }
+body:is([data-state="connected"], [data-state="running"]) #state { color: #077056 }
+body:is([data-state="error"], [data-state="setup"], [data-state="waiting"]) #state { color: #b22f39 }
+section { display: grid; grid-template-columns: 41% 59%; background: white; border-radius: 24px; box-shadow: 0 1px 3px #1328440d, 0 24px 64px #13284414 }
+.intro, .steps { padding: clamp(24px, 4vw, 52px); min-width: 0 }
+.intro { border-radius: 24px 0 0 24px; background: #091a41; color: #d3e2ff; font-size: 18px; position: relative; overflow: hidden; padding-bottom: max(180px, 49%); text-wrap: pretty }
+.tag { color: #b6d5ff; font-size: 15px; font-weight: 600; margin: 0 }
+h1 { font-size: clamp(30px, 3.7vw, 46px); line-height: 1.08; color: white; letter-spacing: -1.6px; margin: 28px 0 18px }
+h1 span { color: #70efd1; display: block }
+.sky { position: absolute; bottom: 0; left: 0; width: 100%; min-height: 180px; object-fit: cover; mask-image: linear-gradient(transparent, black 27%) }
 .steps { align-self: center }
-h2 { margin: 0; font-size: 26px; letter-spacing: -.5px; line-height: 1.25 }
+h2 { margin: 0; font-size: clamp(25px, 2.4vw, 32px); letter-spacing: -.9px; line-height: 1.2; text-wrap: balance }
 #detail:empty, #info:empty { margin: 0 }
-ol { padding: 0; margin: 22px 0 26px; list-style: none }
-li { padding-left: 40px; position: relative; color: #364966 }
-li + li { margin-top: 15px }
-li::before { content: counter(list-item); position: absolute; left: 0; width: 28px; line-height: 28px; border-radius: 50%; text-align: center; background: #c6f9ed; font-weight: 700; color: #075647 }
+ol { padding: 0; margin: 30px 0; list-style: none }
+li { padding-left: 46px; position: relative; color: #364966; text-wrap: pretty }
+li + li { margin-top: 22px }
+li::before { content: counter(list-item); position: absolute; left: 0; top: -2px; width: 31px; line-height: 31px; border-radius: 50%; text-align: center; background: #e9f0ff; font-weight: 700; color: #214ac6 }
 a { color: #006858; text-underline-offset: 3px }
 label { display: block; font-weight: 650; margin-bottom: 8px }
 input, button, #diary { font: inherit; border-radius: 10px; padding: 12px 16px }
-input { flex: 1; min-width: 0; border: 1px solid #8494ac }
-button, #diary { color: white; background: #2859e7; border: none; cursor: pointer; font-weight: 600 }
+input { flex: 1; min-width: 0; border: 1px solid #96a6bf; color: inherit }
+input::placeholder { color: #596781 }
+button, #diary { color: white; background: linear-gradient(#ffffff12,transparent) #2455df; border: none; cursor: pointer; font-weight: 600; box-shadow: 0 4px 12px #1941b416; padding-inline: 24px }
 #diary { display: inline-block; margin-top: 8px; text-decoration: none }
-button:hover, #diary:hover { background: #1642c5 }
+button:enabled:hover, #diary:hover { background-color: #1642c5 }
 button:disabled { opacity: .6 }
 :focus-visible { outline: 3px solid #147e73; outline-offset: 3px }
-footer { font-size: 14px; color: #455872; margin: 24px 8px }
+footer { font-size: 15px; color: #455872; margin: 24px 4px 0; text-align: center; text-wrap: balance }
 #info { margin: 14px 0 0; color: #9a3026 }
 @media (max-width: 775px) {
   main { margin-top: 20px }
+  body { align-items: start; font-size: 16px }
   section { display: block }
   .intro { border-radius: 24px 24px 0 0; font-size: 16px; padding-bottom: 24px; background: linear-gradient(90deg, #091a41 45%, transparent), url("sky.png") center right / auto 100% no-repeat #091a41 }
   .intro p { margin-bottom: 0; max-width: 53% }
   .sky { display: none }
   header { gap: 7px; font-size: 17px; margin-bottom: 16px; flex-wrap: wrap }
   header img { width: 144px; height: auto }
-  #state { font-size: 12px; padding: 5px 9px }
-  h2 { font-size: 23px }
+  #state { font-size: 13px; padding: 5px 4px }
+  h1 { margin: 16px 0 10px }
+  h2 { font-size: 24px }
+  ol { margin-block: 22px }
+  li { padding-left: 40px }
+  footer { font-size: 14px; margin-top: 18px }
 }
-@media (max-width: 600px) { .intro { background: #091a41; padding-bottom: 155px } .intro p { max-width: none } .sky { display:block; height: 150px; min-height:0; object-position: center 41% } }
+@media (max-width: 600px) {
+  .intro { background: #091a41; padding-bottom: 41vw }
+  .intro p { max-width: none }
+  h1 span { display: inline }
+  .sky { display: block; min-height: 0; height: 40vw; object-position: center 35% }
+}
 @media (max-width: 500px) { .entry { align-items: stretch; flex-direction: column } }
+@media (max-width: 380px) {
+  .intro, .steps { padding-inline: 18px }
+  header img { width: 132px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #state, input, button, #diary { transition: color .2s, background-color .15s, transform .09s }
+  button:enabled:active, #diary:active { transform: translateY(1px) }
+  .sky { animation: rise .75s ease-out }
+  body:is([data-state="connecting"], [data-state="pairing"]) #state::before { animation: pulse 1.2s ease-in-out infinite }
+  body[data-state="connected"] #state::before { animation: confirm .65s ease-out }
+  @keyframes pulse { 50% { opacity: .35 } }
+  @keyframes confirm { 40% { transform: scale(1.45) } }
+  @keyframes rise { from { transform: translateY(12px); opacity: .4 } }
+}

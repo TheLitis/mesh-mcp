@@ -4,9 +4,13 @@ $('#version').textContent = 'v' + manifest.version;
 $('#address').textContent = manifest.content_security_policy.extension_pages.match(/ws:\/\/([\d.:]+)/)[1];
 $('#settings').hidden = !manifest.options_page;
 const actions = {
-  read: 'Чтение страницы', open: 'Переход', section: 'Открытие раздела',
-  answer: 'Заполнение ответа', answerQuestion: 'Ответ на вопрос',
-  finish: 'Завершение теста', openLibraryMaterial: 'Открытие материала', request: 'Запрос клиента',
+  read: 'Читаем страницу', open: 'Переходим по ссылке', section: 'Открываем Дневник',
+  schedule: 'Читаем расписание', homework: 'Читаем задания',
+  answer: 'Заполняем ответ', answerQuestion: 'Отвечаем на вопрос', nextQuestion: 'Читаем следующий вопрос',
+  finish: 'Завершаем тест', openLibraryMaterial: 'Открываем материал', request: 'Обрабатываем запрос',
+};
+const confirmations = {
+  read: 'Данные получены', saved: 'Ответ сохранён', graded: 'Результат получен',
 };
 const states = {
   connected: ['Подключено', 'Спросите в чате, что задали на завтра.', 'Ждём запроса'],
@@ -19,16 +23,32 @@ const states = {
   setup: ['Нет настроек', 'Проверьте установку и перезагрузите расширение в Chrome.', 'Недоступно', 'Проверить снова'],
 };
 
-function render({ state, activity }) {
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+reduced.addEventListener('change', () => {
+  if (reduced.matches) for (const animation of document.getAnimations()) animation.cancel();
+});
+let reset;
+function render({ state, activity, confirmation }) {
+  clearTimeout(reset);
   const [title, description, status, label] = states[state];
-  const operation = actions[activity];
-  const prompt = state === 'running' && operation ? operation + '…' : description;
-  if (document.body.dataset.state !== state) {
-    document.body.dataset.state = state;
-    $('h1').textContent = title;
+  const operation = state === 'running' && actions[activity];
+  const done = state === 'connected' && confirmations[confirmation];
+  const prompt = done || (operation ? operation + '…' : description);
+  const previous = document.body.dataset.state;
+  document.body.dataset.state = state;
+  document.body.toggleAttribute('data-done', Boolean(done));
+  if (previous !== state) $('h1 span').textContent = title;
+  if ($('#description').textContent !== prompt) {
+    $('#description').textContent = prompt;
+    if (previous && !reduced.matches) {
+      const target = previous === state ? $('#description') : $('section');
+      target.animate([{ opacity: .42, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 250, easing: 'ease-out' });
+    }
   }
-  if ($('#description').textContent !== prompt) $('#description').textContent = prompt;
-  $('#activity').textContent = operation || status;
+  if (done) reset = setTimeout(() => render({ state }), 2100);
+  $('#activity').textContent = done || operation || status;
+  $('#notice').textContent = '';
   $('#diary').hidden = Boolean(label);
   $('#action').hidden = !label;
   $('#action').textContent = label || '';
@@ -37,23 +57,39 @@ function render({ state, activity }) {
   $('#pause').disabled = state === 'running';
 }
 
-let timer;
 let revision = 0;
 async function request(type) {
-  clearTimeout(timer);
   const id = ++revision;
   try {
     const response = await chrome.runtime.sendMessage({ type });
     if (revision !== id) return;
     render(response);
-    $('#notice').textContent = '';
   } catch {
+    if (revision !== id) return;
+    render({ state: 'setup' });
     $('#notice').textContent = 'Нет ответа от расширения. Закройте панель и откройте снова.';
   }
-  if (revision === id) timer = setTimeout(() => request('status'), 800);
+}
+
+// Subscribe before activation so even requests shorter than a polling interval
+// have a visible result. Reconnecting the channel must never reselect a tab.
+function subscribe() {
+  const port = chrome.runtime.connect({ name: 'panel' });
+  port.onMessage.addListener(update => {
+    revision++;
+    render(update);
+  });
+  port.onDisconnect.addListener(() => {
+    render({ state: 'connecting' });
+    setTimeout(() => {
+      subscribe();
+      request('status');
+    }, 1000);
+  });
 }
 
 $('#pause').onclick = () => request('pause');
 $('#action').onclick = () => document.body.dataset.state === 'unpaired'
   ? chrome.runtime.openOptionsPage() : request('resume');
+subscribe();
 request('activate');

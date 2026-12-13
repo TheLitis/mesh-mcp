@@ -144,6 +144,38 @@ test('Store build pairs once without a bundled secret and reconnects on restart'
     assert.deepEqual(check, {width, bounds:true, artwork:800});
   }
   await popup.locator('summary').click();
+  // Keep the popup open across a successful read, an empty result and an
+  // exception. Even calls shorter than a frame must publish both transitions.
+  const fixture = await context.newPage();
+  const exam = 'https://uchebnik.mos.ru/exam/challenge/555';
+  await fixture.route(exam, route => route.fulfill({
+    contentType: 'text/html', body: '<button>Private page label</button>',
+  }));
+  await fixture.goto(exam);
+  await popup.bringToFront();
+  await popup.emulateMedia({ reducedMotion: 'reduce' });
+  await popup.evaluate(() => {
+    window.states = [];
+    new MutationObserver(() => window.states.push([
+      document.body.dataset.state, document.body.hasAttribute('data-done'),
+    ])).observe(document.body, { attributeFilter:['data-state'] });
+  });
+  const readExam = async challengeId => (await fetch(endpoint + '/call', {
+    method:'POST', headers, body: JSON.stringify({method:'read', args:{challengeId}}),
+  })).json();
+  assert.equal((await readExam('555')).result.status, 'ok');
+  await fixture.evaluate(() => document.body.replaceChildren());
+  assert.equal((await readExam('555')).result.status, 'page_loading_or_empty');
+  assert.ok((await readExam('bad')).error);
+  await popup.locator('body[data-state=error]').waitFor({timeout:3000});
+  assert.deepEqual(await popup.evaluate(() => window.states), [
+    ['running',false], ['connected',true],
+    ['running',false], ['connected',false],
+    ['running',false], ['error',false],
+  ]);
+  assert.ok(!(await popup.locator('body').textContent()).includes('Private page label'));
+  assert.equal(await popup.evaluate(() => document.getAnimations().length), 0);
+  await fixture.close();
   // Only the toolbar panel can pause. The pairing page gets read and resume only.
   await again.evaluate(() => chrome.runtime.sendMessage({type:'pause'}).catch(() => undefined));
   assert.ok((await status()).browserConnected);

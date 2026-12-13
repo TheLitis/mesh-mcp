@@ -16,13 +16,20 @@ const messages = {
 
 let revision = 0;
 function render(status) {
+  if (document.body.dataset.state === status) return;
   const [label, heading, detail] = messages[status];
-  if (state.textContent !== label) state.textContent = label;
-  state.classList.toggle('online', ['connected', 'running'].includes(status));
+  const previous = document.body.dataset.state;
+  document.body.dataset.state = status;
+  state.textContent = label;
   document.querySelector('#heading').textContent = heading;
   document.querySelector('#detail').textContent = detail;
   document.querySelector('#pairing').hidden = !['unpaired', 'waiting', 'pairing'].includes(status);
   document.querySelector('#diary').hidden = status !== 'connected';
+  if (previous && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.querySelector('#heading').animate(
+      [{ transform: 'translateY(4px)', opacity: .4 }, { transform: 'none', opacity: 1 }],
+      { duration: 250, easing: 'ease-out' });
+  }
   if (status === 'connected') {
     form.reset();
     info.textContent = '';

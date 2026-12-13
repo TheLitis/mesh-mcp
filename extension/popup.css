@@ -1,7 +1,7 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body {
-  --signal: #09966e;
+  --signal: #087c61;
   --pad: 22px;
   margin: 0;
   width: 368px;
@@ -11,40 +11,46 @@ body {
   font: 14px/1.45 "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-body:is([data-state="paused"], [data-state="unpaired"]) { --signal: #bd6900 }
-body:is([data-state="error"], [data-state="setup"], [data-state="waiting"]) { --signal: #d33f50 }
+body:is([data-state="paused"], [data-state="unpaired"]) { --signal: #a45b08 }
+body:is([data-state="error"], [data-state="setup"], [data-state="waiting"]) { --signal: #c52e43 }
 body:is([data-state="running"], [data-state="connecting"]) { --signal: #2859e7 }
 header {
-  height: 148px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  height: 104px;
+  overflow: hidden;
   background:
-    linear-gradient(90deg, #0b2052 17%, transparent 52%),
-    radial-gradient(ellipse at top left, #071c49 23%, transparent 66%),
-    url("sky.png") right 48% / 83% auto no-repeat #0b2052;
-  padding: 18px var(--pad);
+    linear-gradient(100deg, #091b43 28%, #0c255aca 43%, transparent 72%),
+    url("horizon.png") right 60% / 72% auto no-repeat #091b43;
+  padding-inline: var(--pad);
 }
 header img { display: block }
+.flight { position: absolute; right: 0; width: min(60%, 220px); height: auto; overflow: visible }
+.plane { filter: drop-shadow(2px 6px 6px #03277160); transform-origin: 148px 48px }
+.trail { fill: none; stroke: #ecf8ffbd; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 4 6 }
 main { padding: 0 var(--pad) }
 h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: 24px;
   line-height: 1.25;
   letter-spacing: -.85px;
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: 10px;
 }
-h1::before {
-  content: "";
-  margin-left: 5px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--signal);
-  box-shadow: 0 0 0 5px color-mix(in srgb,var(--signal) 13%,transparent);
-}
+.signal { width: 24px; height: 24px; flex: none; color: var(--signal) }
+.signal circle { fill: currentColor }
+.signal path { display: none; fill: none; stroke: white; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round }
+body[data-state="connected"] .check,
+body:is([data-state="connecting"], [data-state="running"], :not([data-state])) .spinner,
+body:is([data-state="paused"], [data-state="unpaired"]) .hold,
+body:is([data-state="setup"], [data-state="waiting"], [data-state="error"]) .issue { display: block }
+.spinner { transform-origin: center }
+body[data-done] #description { color: #067056; font-weight: 600 }
 section { padding: 19px 0 }
 p { color: #53617b; margin: 7px 0 0; text-wrap: pretty }
-svg { flex: none; width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
+:is(.actions, summary) svg { flex: none; width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
 .actions, button, .primary, summary, footer { display: flex; align-items: center; gap: 8px }
 button, .primary {
   cursor: pointer;
@@ -58,9 +64,8 @@ button, .primary {
   padding: 0 16px;
   justify-content: center;
   white-space: nowrap;
-  transition: background-color .15s, transform .15s;
 }
-button:hover { background-color: #edf2fb }
+button:enabled:hover { background-color: #edf2fb }
 .primary {
   flex: 1;
   background: linear-gradient(#ffffff12,transparent) #2455df;
@@ -68,9 +73,8 @@ button:hover { background-color: #edf2fb }
   color: white;
   box-shadow: inset 0 1px #ffffff38,0 3px 7px #2149a324;
 }
-.primary:hover { background-color: #1642c5 }
+.primary:not(:disabled):hover { background-color: #1642c5 }
 button:disabled { opacity: .63; cursor: default }
-button:enabled:active, .primary:active { transform: translateY(1px) }
 a { color: inherit; text-decoration: none }
 :focus-visible { outline: 3px solid #507eff; outline-offset: 2px }
 details { margin-top: 21px; border-top: 1px solid #e6ebf4; font-size: 13px }
@@ -85,10 +89,11 @@ dd { margin: 0; font-weight: 600 }
 #address { font: 13px/1.45 Consolas, monospace }
 footer { justify-content: center; gap: 18px; background: #f5f7fb; padding: 12px 0; color: #526382; font-size: 12px }
 footer a:hover { color: #194dcf; text-decoration: underline }
+#notice:empty { display: none }
 #notice:not(:empty) { margin-top: 12px; color: #b22f39 }
 @media (max-width: 343px) {
   body { --pad: 16px }
-  header { height: 135px; padding-block: 12px; background-size: auto, auto, max(83%, 258px) auto }
+  header { height: 92px }
   header img { width: 120px; height: 25px }
   h1 { font-size: 22px }
   button, .primary { padding-inline: 10px }
@@ -96,7 +101,8 @@ footer a:hover { color: #194dcf; text-decoration: underline }
 }
 @media (max-width: 303px) {
   body { --pad: 14px; font-size: 13px }
-  header { height: 117px; background-size: auto, auto, max(86%, 211px) max(117px, 45vw) }
+  header { height: 82px }
+  .flight { width: 53% }
   header img { width: 106px; height: auto }
   .actions { flex-direction: column; align-items: stretch }
   .primary { flex: none }
@@ -104,8 +110,35 @@ footer a:hover { color: #194dcf; text-decoration: underline }
   section { padding-block: 15px }
   details { margin-top: 14px }
 }
-@media (prefers-reduced-motion: reduce) { button, .primary { transition: none } }
 @media (prefers-reduced-motion: no-preference) {
-  body[data-state="running"] h1::before { animation: pulse 1.5s ease-in-out infinite }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 8px #2859e708 } }
+  button, .primary { transition: background-color .15s, transform .09s }
+  button:enabled:active, a.primary:active { transform: translateY(1px) }
+  .chevron { transition: transform .24s }
+  @supports (interpolate-size: allow-keywords) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: clip;
+      transition: height .24s ease, content-visibility .24s allow-discrete;
+    }
+    details[open]::details-content { height: auto }
+  }
+  .spinner { animation: spin 1s linear infinite }
+  body[data-state="running"] .plane { animation: fly 2.5s ease-in-out infinite }
+  body[data-state="running"] .upper { animation: unfold-top .48s ease-out }
+  body[data-state="running"] .lower { animation: unfold-bottom .58s ease-out }
+  body[data-state="running"] .trail { animation: trail .8s linear infinite }
+  body[data-done] .check { animation: check .52s ease-out }
+  body[data-done] .signal { animation: land .55s ease-out }
+  @keyframes spin { to { transform: rotate(1turn) } }
+  @keyframes trail { to { stroke-dashoffset: -20 } }
+  @keyframes check { from { stroke-dasharray: 0 20 } to { stroke-dasharray: 20 20 } }
+  @keyframes land { 40% { transform: scale(1.14) } }
+  @keyframes fly {
+    38% { transform: translate(7px, -4px) rotate(4deg) }
+    70% { transform: translate(3px, 3px) rotate(-2deg) }
+  }
+  /* The tips fold onto the centre seam. Both edges stay attached throughout. */
+  @keyframes unfold-top { 28% { d: path("M109 59 196 8 125 54Z") } }
+  @keyframes unfold-bottom { 30% { d: path("M136 59 196 8 138 69Z") } }
 }
