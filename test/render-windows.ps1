@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $out = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
 $version = (Get-Content (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json).version
 $ui = @{}
-Initialize-MeshWizard $version @{ Codex = 'codex'; Claude = 'claude' } 'C:\Users\Student\AppData\Local\MeshMcp\app\extension' $false
+Initialize-MeshWizard $version @{ Codex = 'codex'; Claude = 'claude' } 'C:\Users\Student\AppData\Local\MeshMcp\app\extension' $false (Join-Path $PSScriptRoot '..\extension\sky.png')
 $ui.Results = @{ Codex = 'MCP подключён'; Claude = 'MCP подключён' }
 $ui.Failure.Text = 'Мост занят или не подтвердил запуск. Завершите операции в МЭШ и повторите.'
 $surface = $ui.Window.Content
@@ -13,7 +13,8 @@ $surface.Resources = $ui.Window.Resources
 $surface.Background = 'White'
 $surface.FontFamily = 'Segoe UI'
 $surface.FontSize = 15
-$surface.Foreground = '#0B152D'
+$surface.Foreground = $ui.Window.Foreground
+[Windows.Media.TextOptions]::SetTextFormattingMode($surface, 'Display')
 $surface.UseLayoutRounding = $true
 foreach ($stage in 'Clients','Install','Chrome','Ready','Failure') {
     Set-WizardPage $stage
@@ -22,10 +23,10 @@ foreach ($stage in 'Clients','Install','Chrome','Ready','Failure') {
         $ui.Bar.Value = 46
         $ui.Action.Text = 'Проверяем Node.js и зависимости'
     }
-    $surface.Measure([Windows.Size]::new(828,535))
-    $surface.Arrange([Windows.Rect]::new(0,0,828,535))
+    $surface.Measure([Windows.Size]::new(828,550))
+    $surface.Arrange([Windows.Rect]::new(0,0,828,550))
     $surface.UpdateLayout()
-    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(1656,1070,192,192,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new(1656,1100,192,192,[Windows.Media.PixelFormats]::Pbgra32)
     $bitmap.Render($surface)
     $encoder = New-Object Windows.Media.Imaging.PngBitmapEncoder
     $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))

@@ -7,162 +7,245 @@ function New-MeshWindow {
     [xml] $markup = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Установка МЭШ MCP" Width="846" Height="585" ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen" Background="#FFFFFF" Foreground="#0B152D"
+        Title="Установка МЭШ MCP" Width="846" Height="600" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" Background="White" Foreground="#0B1936"
         FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#53647C"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="LineHeight" Value="22"/>
+    </Style>
+    <Style x:Key="FocusRing">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Border BorderBrush="#173B95" BorderThickness="2" Margin="-4" CornerRadius="15"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="Button">
-      <Setter Property="Background" Value="#F0F4FA"/>
-      <Setter Property="Foreground" Value="#182944"/>
-      <Setter Property="Height" Value="44"/>
+      <Setter Property="Background" Value="#EEF2F9"/>
+      <Setter Property="Foreground" Value="#243858"/>
+      <Setter Property="Height" Value="46"/>
       <Setter Property="Padding" Value="20,0"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="surface" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
-            </Border>
+            <Grid>
+              <Border Background="{TemplateBinding Background}" CornerRadius="11"/>
+              <Border x:Name="tint" Background="Transparent" CornerRadius="11"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}">
+                <ContentPresenter VerticalAlignment="Center"/>
+                <Path x:Name="glyph" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="12,0,0,0" Width="18" Height="18"/>
+              </StackPanel>
+            </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Opacity" Value="0.82"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="surface" Property="Opacity" Value="0.65"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="surface" Property="Opacity" Value="0.45"/></Trigger>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="glyph" Property="Visibility" Value="Collapsed"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tint" Property="Background" Value="#14032062"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="tint" Property="Background" Value="#2C032062"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
     <Style TargetType="CheckBox">
-      <Setter Property="Height" Value="72"/>
-      <Setter Property="Margin" Value="0,0,0,10"/>
+      <Setter Property="Height" Value="92"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="shell" Background="#F8FAFC" BorderBrush="#D9E1EC" BorderThickness="1" CornerRadius="12" Padding="17,0">
+            <Border x:Name="shell" Background="White" BorderBrush="#D4DDEB" BorderThickness="1" CornerRadius="15" Padding="19,0">
               <DockPanel VerticalAlignment="Center">
-                <Border DockPanel.Dock="Right" x:Name="box" Width="22" Height="22" CornerRadius="6" Background="#DEE5EF">
-                  <Path x:Name="tick" Visibility="Hidden" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M5,11 L9,15 L17,7"/>
+                <Border DockPanel.Dock="Right" x:Name="track" Width="44" Height="26" CornerRadius="13" Background="#8494AA">
+                  <Ellipse x:Name="knob" HorizontalAlignment="Left" Width="20" Height="20" Margin="3" Fill="White"/>
                 </Border>
                 <ContentPresenter VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
-                <Setter TargetName="box" Property="Background" Value="#097562"/>
-                <Setter TargetName="shell" Property="Background" Value="#F0FCF9"/>
-                <Setter TargetName="shell" Property="BorderBrush" Value="#83D3C4"/>
+                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="track" Property="Background" Value="#2859E7"/>
+                <Setter TargetName="shell" Property="Background" Value="#F4F8FF"/>
+                <Setter TargetName="shell" Property="BorderBrush" Value="#94B4FF"/>
               </Trigger>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="#097562"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="Arrow"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="#2859E7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow"/>
+                <Setter TargetName="shell" Property="Background" Value="#F7F9FC"/>
+                <Setter TargetName="track" Property="Background" Value="#C5CFDD"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Hint" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="#475976"/>
+    <Style TargetType="TextBox">
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="Background" Value="Transparent"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="LineHeight" Value="22"/>
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost"/></ControlTemplate></Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
-  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-    <Grid Width="828" MinHeight="515">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="245"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Grid Background="#0B152D" ClipToBounds="True">
-        <StackPanel Margin="30,35,0,0">
+  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False">
+    <Grid Width="828" MinHeight="540">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="156"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <Grid Background="#0B1936" ClipToBounds="True">
+        <Image Name="Sky" Width="378" Height="198" Margin="0,-15,0,-27" VerticalAlignment="Top" HorizontalAlignment="Right" Stretch="UniformToFill"
+               RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False"/>
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#071533" Offset="0"/>
+              <GradientStop Color="#0E2552" Offset=".545"/>
+              <GradientStop Color="#000E2552" Offset=".70"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+        <StackPanel Margin="42,0" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
-            <Border Width="39" Height="39" CornerRadius="10" Background="#70EFD1">
+            <Border Width="38" Height="38" CornerRadius="11" Background="#70EFD1">
               <Viewbox><Canvas Width="100" Height="100">
-                <Path Data="M21 71V30L50 57L79 30V71" Stroke="#101C37" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="10"/>
+                <Path Data="M21 71V30L50 57L79 30V71" Stroke="#0B1936" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="10"/>
               </Canvas></Viewbox>
             </Border>
-            <TextBlock Text="МЭШ MCP" FontSize="22" FontWeight="Bold" Margin="12,0,0,1" VerticalAlignment="Center" Foreground="White"/>
+            <TextBlock Text="МЭШ MCP" FontSize="23" FontWeight="Bold" Margin="12,0,0,2" VerticalAlignment="Center" Foreground="White"/>
+            <TextBlock Name="Version" Foreground="#BECCE4" FontSize="14" VerticalAlignment="Center" Margin="14,3,0,0"/>
           </StackPanel>
-          <StackPanel Name="Steps" Margin="0,42,0,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,22,0,10">
+            <TextBlock Name="Step" Foreground="#73F2D6" FontWeight="SemiBold"/>
+            <TextBlock Text="·" Foreground="#A1B4D7" Margin="9,0"/>
+            <TextBlock Name="Stage" Foreground="White" FontWeight="SemiBold"/>
+          </StackPanel>
+          <StackPanel Name="Steps" Orientation="Horizontal"/>
         </StackPanel>
-        <Canvas VerticalAlignment="Bottom" Height="161" IsHitTestVisible="False">
-          <Path Stroke="#223958" StrokeThickness="1" Data="M-65 102L320 -50 M-65 127L320 -25 M-65 152L320 0 M-65 177L320 25 M-65 202L320 50 M-65 227L320 75 M-65 252L320 100 M-65 277L320 125 M-65 -20L320 132 M-65 5L320 157 M-65 30L320 182 M-65 55L320 207 M-65 80L320 232 M-65 105L320 257 M-65 130L320 282"/>
-          <Path Fill="#152D50" Stroke="#5477A7" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M78 80L177 41L276 80L177 119Z M78 80V91L177 130L276 91V80L177 119Z M177 119V130"/>
-          <Path Fill="#1F4460" Stroke="#72CFC5" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M78 56L177 17L276 56L177 95Z M78 56V67L177 106L276 67V56L177 95Z M177 95V106"/>
-          <Path Fill="#127C78" Stroke="#70EFD1" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M78 32V43L177 82L276 43V32L177 71Z M177 71V82"/>
-          <Path Fill="#70EFD1" Stroke="#70EFD1" StrokeThickness="1.5" Data="M78 32L177 -7L276 32L177 71Z"/>
-          <Path Stroke="#0B364A" StrokeThickness="6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M173 52L139 32H179V11L213 30"/>
-        </Canvas>
-        <TextBlock Name="Version" HorizontalAlignment="Left" Background="#0B152D" Padding="6,2" Foreground="#B4C4DB" FontSize="13" VerticalAlignment="Bottom" Margin="24,0,0,22"/>
       </Grid>
-      <Grid Grid.Column="1" Margin="40,34,40,28">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <StackPanel>
-          <TextBlock Name="Eyebrow" Foreground="#087460" FontWeight="SemiBold" FontSize="13"/>
-          <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="30" Margin="0,7,0,9" TextWrapping="Wrap"/>
-          <TextBlock Name="Subtitle" Style="{StaticResource Hint}"/>
-        </StackPanel>
-        <Grid Grid.Row="1" Margin="0,23,0,20">
-          <StackPanel Name="Clients">
+      <StackPanel Grid.Row="1" Margin="42,24,42,0">
+        <TextBlock Name="Heading" FontWeight="SemiBold" FontSize="32" Foreground="#0B1936" TextWrapping="Wrap"/>
+        <TextBlock Name="Subtitle" Style="{StaticResource Hint}" FontSize="16" Margin="0,6,0,0"/>
+      </StackPanel>
+      <Grid Grid.Row="2" Margin="42,22,42,18">
+        <StackPanel Name="Clients">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <CheckBox Name="Codex" AutomationProperties.Name="Подключить Codex">
               <StackPanel Orientation="Horizontal">
-                <Border Background="#10203C" Width="39" Height="39" CornerRadius="10">
-                  <Path Stroke="#70EFD1" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M11,13L17,19L11,25 M20,25H28"/>
-                </Border>
-                <StackPanel Margin="14,0,0,0">
-                  <TextBlock FontSize="17" Text="Codex" FontWeight="SemiBold"/>
-                  <TextBlock Name="CodexStatus" FontSize="14" Foreground="#455872"/>
+                <Viewbox Width="48" Height="48"><Canvas Width="48" Height="48">
+                  <Path Data="M14 41 C6 41 1 36 1 28 Q1 21 7 17 C9 3 30 0 37 15 C51 18 49 40 36 41Z">
+                    <Path.Fill>
+                      <LinearGradientBrush StartPoint=".35,0" EndPoint=".7,1">
+                        <GradientStop Offset="0" Color="#5CD9FF"/><GradientStop Offset=".5" Color="#1483FF"/><GradientStop Offset="1" Color="#2549DD"/>
+                      </LinearGradientBrush>
+                    </Path.Fill>
+                  </Path>
+                  <Path Data="M14 20L20 26L14 32 M24 32H33" Stroke="White" StrokeThickness="3.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Canvas></Viewbox>
+                <StackPanel Margin="15,0,0,0">
+                  <TextBlock FontSize="18" Text="Codex" FontWeight="SemiBold" Foreground="#0B1936"/>
+                  <TextBlock Name="CodexStatus" FontSize="14" Foreground="#53647C" Margin="0,3,0,0"/>
                 </StackPanel>
               </StackPanel>
             </CheckBox>
-            <CheckBox Name="Claude" AutomationProperties.Name="Подключить Claude Code">
+            <CheckBox Grid.Column="2" Name="Claude" AutomationProperties.Name="Подключить Claude Code">
               <StackPanel Orientation="Horizontal">
-                <Border Background="#10203C" Width="39" Height="39" CornerRadius="10">
-                  <Path Stroke="#70EFD1" StrokeThickness="2.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M14,14L9,20L14,26 M25,14L30,20L25,26 M22,11L17,29"/>
-                </Border>
-                <StackPanel Margin="14,0,0,0">
-                  <TextBlock FontSize="17" Text="Claude Code" FontWeight="SemiBold"/>
-                  <TextBlock Name="ClaudeStatus" FontSize="14" Foreground="#455872"/>
+                <Viewbox Width="48" Height="48"><Canvas Width="48" Height="48">
+                  <Path Fill="#D96B43" Stroke="#D96B43" StrokeLineJoin="Round" StrokeThickness="1.4"
+                        Data="M21 19 L14 5 L17 3 L24 18 L28 2 L31 3 L28 19 L40 8 L42 11 L30 22 L46 19 L46 23 L30 25 L44 31 L42 34 L29 28 L37 42 L33 44 L26 30 L25 46 L21 46 L22 30 L12 43 L9 41 L19 28 L4 35 L2 31 L18 25 L2 22 L3 18 L19 22 L7 12 L10 9Z"/>
+                </Canvas></Viewbox>
+                <StackPanel Margin="15,0,0,0">
+                  <TextBlock FontSize="18" Text="Claude Code" FontWeight="SemiBold" Foreground="#0B1936"/>
+                  <TextBlock Name="ClaudeStatus" FontSize="14" Foreground="#53647C" Margin="0,3,0,0"/>
                 </StackPanel>
               </StackPanel>
             </CheckBox>
-            <TextBlock Name="ClientHint" Style="{StaticResource Hint}" FontSize="14" Margin="0,6,0,0"/>
-          </StackPanel>
-          <StackPanel Name="Install" VerticalAlignment="Center">
-            <DockPanel>
-              <TextBlock Name="Percent" DockPanel.Dock="Right" Foreground="#087460" FontWeight="SemiBold"/>
-              <TextBlock Name="Action" FontWeight="SemiBold" FontSize="17"/>
-            </DockPanel>
-            <ProgressBar Name="Bar" Height="9" Margin="0,17,0,22" BorderThickness="0" Background="#E2ECF0" Foreground="#09947D" AutomationProperties.Name="Ход установки"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Не закрывайте окно до завершения установки."/>
-          </StackPanel>
-          <StackPanel Name="Chrome">
-            <TextBlock Name="Guide" Style="{StaticResource Hint}" Foreground="#142645"/>
-            <Border Background="#F0F4FA" Padding="15,12" CornerRadius="9" Margin="0,15,0,12">
-              <TextBox Name="Location" IsReadOnly="True" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" FontSize="14" FontFamily="Consolas" AutomationProperties.Name="Папка расширения"/>
-            </Border>
-            <Button Name="Copy" Content="Скопировать путь" HorizontalAlignment="Left" Height="38" FontSize="14"/>
-            <TextBlock Name="Status" TextWrapping="Wrap" Margin="0,17,0,0" FontWeight="SemiBold" Foreground="#087460"/>
-          </StackPanel>
-          <StackPanel Name="Ready">
-            <Border Background="#EDFBF7" CornerRadius="12" Padding="18">
-              <StackPanel>
-                <TextBlock FontWeight="SemiBold" Foreground="#096A5C" Text="Сервер и расширение подключены"/>
-                <TextBlock Name="Summary" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              </StackPanel>
-            </Border>
-            <TextBlock Text="Первый запрос" FontWeight="SemiBold" Margin="0,22,0,6"/>
-            <TextBlock Text="«Что задали на завтра в МЭШ?»" FontSize="19"/>
-          </StackPanel>
-          <TextBox Name="Failure" IsReadOnly="True" Background="#FFF4EF" BorderThickness="0" Foreground="#8B3122" Padding="14" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="180" VerticalAlignment="Top" AutomationProperties.Name="Диагностика"/>
-        </Grid>
-        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#DEE5EF" Padding="0,22,0,0">
+          </Grid>
+          <DockPanel Margin="0,20,0,0">
+            <Path Stroke="#637895" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"
+                  Data="M10 2A8 8 0 1 1 9.99 2 M10 9.5V14 M10 6V6.4" Margin="0,1,9,0" VerticalAlignment="Top"/>
+            <TextBlock Name="ClientHint" Style="{StaticResource Hint}" FontSize="14"/>
+          </DockPanel>
+        </StackPanel>
+        <StackPanel Name="Install" Margin="0,46,0,0">
           <DockPanel>
-            <Button Name="Next" DockPanel.Dock="Right" Background="#10203C" Foreground="White" IsDefault="True"/>
-            <Button Name="Cancel" HorizontalAlignment="Left" Background="Transparent" Padding="0,0" Foreground="#485B78"/>
+            <TextBlock Name="Percent" DockPanel.Dock="Right" Foreground="#2859E7" FontWeight="SemiBold" FontSize="18"/>
+            <TextBlock Name="Action" FontWeight="SemiBold" FontSize="18"/>
+          </DockPanel>
+          <ProgressBar Name="Bar" Height="10" Margin="0,16,0,24" AutomationProperties.Name="Ход установки">
+            <ProgressBar.Template>
+              <ControlTemplate TargetType="ProgressBar">
+                <Grid x:Name="PART_Track" Background="Transparent">
+                  <Border Background="#EAF0FB" CornerRadius="5"/>
+                  <Border x:Name="PART_Indicator" CornerRadius="5" HorizontalAlignment="Left">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Offset="0" Color="#2859E7"/><GradientStop Offset="1" Color="#16BCB4"/>
+                      </LinearGradientBrush>
+                    </Border.Background>
+                  </Border>
+                </Grid>
+              </ControlTemplate>
+            </ProgressBar.Template>
+          </ProgressBar>
+          <TextBlock Style="{StaticResource Hint}" Text="Не закрывайте окно до завершения установки."/>
+        </StackPanel>
+        <StackPanel Name="Chrome">
+          <TextBlock Name="Guide" Style="{StaticResource Hint}" Foreground="#203352"/>
+          <Border Background="#F3F6FB" Padding="16,10,10,10" CornerRadius="12" Margin="0,14,0,13">
+            <DockPanel>
+              <Button Name="Copy" DockPanel.Dock="Right" Background="White" Foreground="#1F4BC6" Content="Скопировать путь"
+                      Height="38" Padding="14,0" Margin="12,0,0,0" FontSize="14"/>
+              <TextBox Name="Location" VerticalAlignment="Center" MaxHeight="51" FontSize="14" FontFamily="Consolas"
+                       Foreground="#203352" AutomationProperties.Name="Папка расширения"/>
+            </DockPanel>
+          </Border>
+          <DockPanel>
+            <Ellipse Fill="#DC9019" Width="8" Height="8" Margin="2,0,9,0"/>
+            <TextBlock Name="Status" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold" Foreground="#53647C"/>
+          </DockPanel>
+        </StackPanel>
+        <StackPanel Name="Ready">
+          <Border Background="#EEFBF7" CornerRadius="12" Padding="17,14">
+            <DockPanel>
+              <Border Background="#09785F" Width="28" Height="28" CornerRadius="14" Margin="0,0,14,0">
+                <Path Stroke="White" StrokeThickness="2.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M8 14L12 18L20 10"/>
+              </Border>
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Foreground="#07604E" Text="Сервер и расширение подключены"/>
+                <TextBlock Name="Summary" TextWrapping="Wrap" Foreground="#224E4C" Margin="0,4,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <TextBlock Name="PromptHint" Style="{StaticResource Hint}" FontSize="14" Margin="0,17,0,2"/>
+          <TextBlock Text="«Что задали на завтра в МЭШ?»" FontSize="19" FontWeight="SemiBold"/>
+        </StackPanel>
+        <Border Name="FailurePanel" Background="#FFF2EF" CornerRadius="12" Padding="18" VerticalAlignment="Top">
+          <DockPanel>
+            <Path Stroke="#B43621" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="22" Height="22"
+                  VerticalAlignment="Top" Margin="0,0,12,0" Data="M11 2A9 9 0 1 1 10.99 2 M11 7V12 M11 15V15.4"/>
+            <TextBox Name="Failure" Foreground="#942F20" MaxHeight="100" AutomationProperties.Name="Диагностика"/>
           </DockPanel>
         </Border>
       </Grid>
+      <Border Name="Footer" Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="#E5EAF3" Padding="42,18,42,20">
+        <DockPanel>
+          <Button Name="Next" DockPanel.Dock="Right" Background="#2859E7" Foreground="White" Padding="24,0" MinWidth="150" IsDefault="True"/>
+          <Button Name="Cancel" HorizontalAlignment="Left" Background="Transparent" Padding="14,0" Margin="-14,0,0,0" Foreground="#465878"/>
+        </DockPanel>
+      </Border>
     </Grid>
   </ScrollViewer>
 </Window>
@@ -175,17 +258,23 @@ function New-MeshWindow {
 function Set-WizardPage([string]$Page) {
     $ui.Page = $Page
     $ui.Cancel.Content = 'Отмена'
+    $ui.Next.Tag = [Windows.Media.Geometry]::Parse('M2,9H16 M10,3L16,9L10,15')
     switch ($Page) {
         Clients {
             $step = 1
-            $ui.Heading.Text = 'Куда подключить МЭШ?'
-            $ui.Subtitle.Text = 'Выберите приложения, в которых хотите видеть расписание, домашние задания и тесты.'
+            if ($ui.Codex.IsEnabled -or $ui.Claude.IsEnabled) {
+                $ui.Heading.Text = 'Куда подключить МЭШ?'
+                $ui.Subtitle.Text = 'Выберите приложения, чтобы узнавать расписание и домашние задания в чате.'
+            } else {
+                $ui.Heading.Text = 'Приложения не найдены'
+                $ui.Subtitle.Text = 'Сервер и расширение Chrome можно установить отдельно.'
+            }
             $ui.Next.Content = if ($ui.Upgrade) { 'Обновить' } else { 'Установить' }
         }
         Install {
             $step = 2
             $ui.Heading.Text = 'Устанавливаем МЭШ MCP'
-            $ui.Subtitle.Text = 'Подготовим сервер и расширение, затем подключим выбранные приложения.'
+            $ui.Subtitle.Text = 'Готовим локальный сервер, расширение Chrome и настройки приложений.'
             $ui.Bar.Value = 0
             $ui.Percent.Text = '0 %'
             $ui.Action.Text = 'Начинаем установку'
@@ -193,28 +282,34 @@ function Set-WizardPage([string]$Page) {
         Chrome {
             $step = 3
             $ui.Heading.Text = 'Подключите расширение'
-            $ui.Subtitle.Text = 'Откройте chrome://extensions в профиле Chrome, где вы вошли в МЭШ.'
-            $ui.Guide.Text = 'Включите «Режим разработчика». Нажмите «Загрузить распакованное расширение» и вставьте путь к папке.'
-            if ($ui.Upgrade) { $ui.Guide.Text = 'Нажмите ↻ на карточке «МЭШ MCP». Если карточки нет, включите «Режим разработчика» и загрузите распакованное расширение из этой папки.' }
+            $ui.Subtitle.Text = 'Откройте chrome://extensions в том профиле Chrome, где вы вошли в МЭШ.'
+            $ui.Guide.Text = "Включите «Режим разработчика» в правом верхнем углу.`nНажмите «Загрузить распакованное расширение» и вставьте путь к папке."
+            if ($ui.Upgrade) { $ui.Guide.Text = "Нажмите ↻ на карточке «МЭШ MCP».`nЕсли её нет, включите «Режим разработчика» и загрузите расширение из этой папки." }
             $ui.Status.Text = 'Ожидаем подключения расширения…'
             $ui.Next.Content = 'Открыть Chrome'
+            $ui.Next.Tag = [Windows.Media.Geometry]::Parse('M3,15L15,3 M4,3H15V14')
             $ui.Cancel.Content = 'Закончить позже'
             $ui.CheckAt = [datetime]::MinValue
         }
         Ready {
             $step = 4
             $ui.Heading.Text = 'МЭШ подключена'
-            $ui.Subtitle.Text = if (@($ui.Results.Values) -match 'подключён') {
-                'Перезапустите выбранное приложение и откройте новый чат. Убедитесь, что в Chrome выполнен вход в МЭШ.'
+            $connected = @($ui.Results.Values) -match 'подключён'
+            $ui.Subtitle.Text = if ($connected) {
+                'Перезапустите выбранные приложения и проверьте, что в Chrome вы вошли в МЭШ.'
+            } elseif (!$ui.Results.Count) {
+                'Чтобы добавить Codex или Claude Code, снова запустите Install.cmd и выберите приложение.'
             } else {
-                'Чтобы подключить приложение, проверьте его настройки MCP и запустите Install.cmd ещё раз.'
+                'Проверьте настройки MCP в приложении и снова запустите Install.cmd.'
             }
+            $ui.PromptHint.Text = if ($connected) { 'Попробуйте спросить в новом чате' } else { 'Пример запроса после подключения приложения' }
             $summary = foreach ($client in 'Codex','Claude') {
                 $label = if ($client -eq 'Claude') { 'Claude Code' } else { $client }
                 $value = if ($ui.Results[$client]) { $ui.Results[$client] } else { 'пропущено' }
                 "$label — $value"
             }
-            $ui.Summary.Text = $summary -join [Environment]::NewLine
+            $ui.Summary.Text = $summary -join '       ·       '
+            $ui.Next.Tag = [Windows.Media.Geometry]::Parse('M2,9L7,14L16,4')
             $ui.Next.Content = 'Готово'
             $ui.Cancel.Content = 'Скопировать запрос'
         }
@@ -223,57 +318,61 @@ function Set-WizardPage([string]$Page) {
             $ui.Heading.Text = 'Установка прервана'
             $ui.Subtitle.Text = 'После устранения ошибки можно вернуться к выбору приложений и повторить установку.'
             $ui.Next.Content = 'К выбору приложений'
+            $ui.Next.Tag = $null
             $ui.Cancel.Content = 'Закрыть'
         }
     }
     foreach ($name in 'Clients','Install','Chrome','Ready','Failure') {
-        $ui[$name].Visibility = if ($Page -eq $name) { 'Visible' } else { 'Collapsed' }
+        $target = if ($name -eq 'Failure') { $ui.FailurePanel } else { $ui[$name] }
+        $target.Visibility = if ($Page -eq $name) { 'Visible' } else { 'Collapsed' }
     }
-    $ui.Next.Visibility = $ui.Cancel.Visibility = if ($Page -eq 'Install') { 'Hidden' } else { 'Visible' }
-    $ui.Eyebrow.Text = if ($Page -eq 'Failure') { 'ДИАГНОСТИКА' } else { "ШАГ 0$step   /   04" }
+    $ui.Footer.Visibility = if ($Page -eq 'Install') { 'Collapsed' } else { 'Visible' }
+    $ui.Step.Text = "Шаг $step из 4"
+    $ui.Stage.Text = if ($Page -eq 'Failure') { 'Диагностика' } else {
+        @('Приложения','Установка','Google Chrome','Проверка')[$step - 1]
+    }
     for ($i=1; $i -le 4; $i++) {
-        $marker = $ui["Marker$i"]
-        $marker.Background = if ($step -eq $i) { '#70EFD1' } else { '#1C2D49' }
-        $marker.Child.Text = if ($i -lt $step) { '✓' } else { "$i" }
-        $marker.Child.Foreground = if ($i -eq $step) { '#0B152D' } elseif ($i -lt $step) { '#70EFD1' } else { '#C0CCDE' }
-        $ui["Label$i"].Foreground = if ($i -eq $step) { 'White' } else { '#B4C4DB' }
+        $ui.Steps.Children[$i - 1].Background = if ($i -le $step) { '#70EFD1' } else { '#495F84' }
     }
     $ui.Next.IsDefault = $Page -ne 'Chrome'
 }
 
-function Initialize-MeshWizard([string]$Version, [hashtable]$Clients, [string]$Extension, [bool]$Upgrade) {
+function Initialize-MeshWizard([string]$Version, [hashtable]$Clients, [string]$Extension, [bool]$Upgrade,
+        [string]$Artwork = (Join-Path $PSScriptRoot 'payload\app\extension\sky.png')) {
     $ui.Window = New-MeshWindow
     $ui.Upgrade = $Upgrade
     $ui.Expected = $Version
     $ui.Results = @{}
-    foreach ($name in ('Steps Version Eyebrow Heading Subtitle Clients Codex Claude CodexStatus ClaudeStatus ClientHint Install Action Bar Percent Chrome Guide Location Copy Status Ready Summary Failure Next Cancel' -split ' ')) {
+    foreach ($name in ('Sky Steps Version Step Stage Footer FailurePanel Heading Subtitle Clients Codex Claude CodexStatus ClaudeStatus ClientHint Install Action Bar Percent Chrome Guide Location Copy Status Ready Summary PromptHint Failure Next Cancel' -split ' ')) {
         $ui[$name] = $ui.Window.FindName($name)
     }
     $ui.Window.MaxWidth = [Windows.SystemParameters]::WorkArea.Width
     $ui.Window.MaxHeight = [Windows.SystemParameters]::WorkArea.Height
-    $ui.Version.Text = "v$Version   ·   x64"
+    $ui.Version.Text = "v$Version"
     $ui.Location.Text = $Extension
-    $i = 0
-    foreach ($title in 'Приложения','Установка','Google Chrome','Проверка') {
-        $i++
-        $row = New-Object Windows.Controls.StackPanel -Property @{ Orientation = 'Horizontal'; Margin = '0,0,0,18' }
-        $mark = New-Object Windows.Controls.Border -Property @{ Width = 30; Height = 30; CornerRadius = '15' }
-        $mark.Child = New-Object Windows.Controls.TextBlock -Property @{ HorizontalAlignment = 'Center'; VerticalAlignment = 'Center'; FontWeight = 'SemiBold'; FontSize = 14 }
-        $label = New-Object Windows.Controls.TextBlock -Property @{ Text = $title; VerticalAlignment = 'Center'; FontWeight = 'SemiBold'; Margin = '13,0,0,0' }
-        $null = $row.Children.Add($mark)
-        $null = $row.Children.Add($label)
-        $null = $ui.Steps.Children.Add($row)
-        $ui["Marker$i"] = $mark
-        $ui["Label$i"] = $label
+    # Decode eagerly so the extracted ZIP can be removed even while WPF caches the image.
+    $stream = [IO.File]::OpenRead($Artwork)
+    try {
+        $image = New-Object Windows.Media.Imaging.BitmapImage
+        $image.BeginInit()
+        $image.CacheOption = 'OnLoad'
+        $image.StreamSource = $stream
+        $image.EndInit()
+        $image.Freeze()
+        $ui.Sky.Source = $image
+    } finally { $stream.Dispose() }
+    for ($i = 1; $i -le 4; $i++) {
+        $segment = New-Object Windows.Controls.Border -Property @{ Width = 68; Height = 4; CornerRadius = '2'; Margin = '0,0,6,0' }
+        $null = $ui.Steps.Children.Add($segment)
     }
     foreach ($client in 'Codex','Claude') {
         $ui[$client].IsEnabled = $ui[$client].IsChecked = [bool]$Clients[$client]
-        $ui["$($client)Status"].Text = if ($Clients[$client]) { 'Приложение найдено' } else { 'Не найдено на этом компьютере' }
+        $ui["$($client)Status"].Text = if ($Clients[$client]) { 'Приложение найдено' } else { 'Приложение не найдено' }
     }
     $ui.ClientHint.Text = if ($Clients.Codex -or $Clients.Claude) {
-        'Локальный сервер будет запускаться при входе в Windows. Установка доступна только в вашей учётной записи.'
+        'Сервер будет запускаться при входе в вашу учётную запись Windows.'
     } else {
-        'Можно установить сервер с автозапуском сейчас. После установки Codex или Claude Code запустите Install.cmd повторно.'
+        "Сервер запустится при входе в Windows.`nКогда установите Codex или Claude Code, снова запустите Install.cmd."
     }
     Set-WizardPage Clients
 }
