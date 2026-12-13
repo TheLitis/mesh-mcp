@@ -63,3 +63,47 @@ test('выдаёт видимые медиа с привязкой к вариа
   assert.deepEqual(await page.evaluate(collectQuestionMedia, { includePayloads: true, snapshotId: 'stale' }),
     { media: [], payloads: [] });
 });
+
+test('связывает фоновые иллюстрации галереи с вариантами и открывает метки на рисунке', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8', body: '<h1>ЗАДАНИЕ 1</h1><main></main>',
+  }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const src = canvas.toDataURL();
+    document.querySelector('main').innerHTML = [1, 2].map(n => `
+      <section><input type="radio" id="r${n}"><label for="r${n}">Ответ без названия</label>
+      <div class="PlayerOptionCheckable-additionalMaterial">
+        <div class="preview"><div class="PlayerMediaGalleryPreview-previewBox"></div></div>
+      </div></section>`).join('');
+    document.head.insertAdjacentHTML('beforeend', `<style>.preview{width:148px;height:100px;background-image:url("${src}")}</style>`);
+  });
+  const read = () => page.evaluate(() => globalThis.fixtureMeshDom('read', { snapshotId: 'fixture' }));
+  const choices = await read();
+  const result = await page.evaluate(collectQuestionMedia, { snapshotId: 'fixture', includePayloads: true });
+  assert.equal(result.payloads.length, 2);
+  assert.deepEqual(result.media.map(m => choices.controls[m.controlIndex].kind), ['radio', 'radio']);
+  assert.notEqual(result.media[0].controlIndex, result.media[1].controlIndex);
+  await page.evaluate(() => {
+    document.querySelector('main').innerHTML = `
+      <p>Выберите вариант в выпадающем списке на изображении</p>
+      <div class="PlayerPage-testBody" style="position:relative">
+        <img style="display:block;width:200px;height:100px">
+        <div style="position:absolute;cursor:pointer;left:40px;top:15px;width:20px;height:20px"><svg></svg></div>
+        <div style="position:absolute;left:0;top:0"><svg></svg></div>
+      </div>`;
+    document.querySelector('img + div').onclick = () => document.body.insertAdjacentHTML('beforeend',
+      '<div><div><span><input type="radio"></span>Шкала</div><div><span><input type="radio"></span>Груз</div></div>');
+  });
+  const markers = await read();
+  assert.equal(markers.controls.length, 1);
+  assert.equal(markers.controls[0].kind, 'combobox');
+  assert.deepEqual(markers.controls[0].imagePoint, { x: 25, y: 25 });
+  await page.evaluate(() => globalThis.fixtureMeshDom('open', { index: 0, snapshotId: 'fixture' }));
+  assert.deepEqual((await read()).controls.filter(c => c.kind === 'radio').map(c => c.label), ['Шкала', 'Груз']);
+});

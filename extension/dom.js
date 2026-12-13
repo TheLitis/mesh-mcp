@@ -128,7 +128,7 @@ export async function meshDom(method, args) {
 
   const choiceSelector = 'input[type=radio],[role=radio],[role=option]';
   function optionText(element) {
-    // The table player places the visible text next to an unlabelled radio.
+    // Tables and image menus place visible text next to an unlabelled radio.
     // Never use a container that contains several choices.
     for (let node = element; node && node !== document.body; node = node.parentElement) {
       if (node !== element && node.querySelectorAll(choiceSelector).length !== 1) break;
@@ -145,7 +145,20 @@ export async function meshDom(method, args) {
     target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
     target.click();
   }
+  const markerSelector = '.PlayerPage-testBody img ~ div:has(> svg)';
+  function imagePoint(element) {
+    if (!dropdownGaps || !element.matches(markerSelector)) return;
+    const style = getComputedStyle(element);
+    if (style.position !== 'absolute' || style.cursor !== 'pointer') return;
+    const image = element.parentElement.querySelector(':scope > img')?.getBoundingClientRect();
+    if (!image?.width || !image.height) return;
+    const box = element.getBoundingClientRect();
+    const x = (box.left + box.width / 2 - image.left) / image.width;
+    const y = (box.top + box.height / 2 - image.top) / image.height;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) return { x: Math.round(x * 100), y: Math.round(y * 100) };
+  }
   function describe(element) {
+    const point = imagePoint(element);
     const input = element instanceof HTMLInputElement ? element : element.querySelector('input');
     const kind = input?.type || element.getAttribute('role') || element.localName;
     if (['hidden', 'password', 'file'].includes(kind)) return;
@@ -174,8 +187,9 @@ export async function meshDom(method, args) {
     const label = [
       dropTarget ? timelineDate(element) : '', element.getAttribute('aria-label'), labelled, formLabel,
       nativeField ? fieldLabel : '', element.innerText,
-      table && element.matches(choiceSelector) ? optionText(element) : '',
+      (table || dropdownGaps) && element.matches(choiceSelector) ? optionText(element) : '',
       element.getAttribute('placeholder'), element.title, kind === 'submit' ? element.value : '',
+      point ? `Метка на рисунке (${point.x}% слева, ${point.y}% сверху)` : '',
       dropdown ? rowLabel : '', isMatch ? element.getAttribute('alt') : '',
       isMatch ? element.querySelector('img')?.getAttribute('alt') : '',
       dropTarget ? element.getAttribute('data-timeline-date') || 'Место на ленте времени' :
@@ -194,7 +208,7 @@ export async function meshDom(method, args) {
       ? mediaUrls(element.closest('label,[role=radio],[role=checkbox]') ?? element.parentElement)
       : [];
     return {
-      label, kind: (dropdown || (dropdownGaps && kind === 'button' &&
+      label, kind: (point || dropdown || (dropdownGaps && kind === 'button' &&
         (/^Ответ не указан[.…]*$/iu.test(label) || element.matches('[aria-haspopup=listbox]')))) &&
         !['select', 'option'].includes(kind) ? 'combobox' : kind,
       editable, options, selected: checked === true || checked === 'true',
@@ -203,6 +217,7 @@ export async function meshDom(method, args) {
       dialog: Boolean(element.closest('dialog, [role=dialog], [role=alertdialog]')),
       href: anchor?.href, opensTab: anchor?.target === '_blank',
       ...(isMatch && { matching: true }),
+      ...(point && { imagePoint: point }),
       ...(placeholder && { placeholder: true }),
       ...(dropTarget && { dropTarget: true }),
       ...(rect && { x: Math.round(rect.left), y: Math.round(rect.top),
@@ -214,7 +229,7 @@ export async function meshDom(method, args) {
   if (method === 'read') {
     const extra = matching || ordering || fill || timeline ? ',div,span,p,li,td,img,svg,[draggable]' :
       table ? ',td,td div,td span,[role=cell]' : '';
-    const candidates = document.querySelectorAll(selector + extra + catalogueFilters);
+    const candidates = document.querySelectorAll(selector + extra + catalogueFilters + (dropdownGaps ? ',' + markerSelector : ''));
     let entries = Array.from(candidates).flatMap(element => {
       if (!targetVisible(element)) return [];
       const data = describe(element);

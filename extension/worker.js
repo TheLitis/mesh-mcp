@@ -374,8 +374,14 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
     ...(assessment && { assessment }),
     ...(result && { result }),
     ...(search && { matchingControls: matchingControls.length }),
-    controls: matchingControls.slice(start, start + limit).map(({ index, documentId, ...control }) =>
-      Object.fromEntries(Object.entries(control).filter(([, value]) => value !== false))),
+    controls: matchingControls.slice(start, start + limit).map(({ index, documentId, ...control }) => {
+      // Preserve the DOM label in the action snapshot for stale-control checks.
+      if (anonymous.some(item => item.id === control.id)) {
+        const image = readMedia.find(item => item.controlId === control.id && item.kind === 'image' && item.contentIndexes?.length);
+        if (image) control.label = `Изображение №${image.contentIndexes[0]}`;
+      }
+      return Object.fromEntries(Object.entries(control).filter(([, value]) => value !== false));
+    }),
   };
 }
 

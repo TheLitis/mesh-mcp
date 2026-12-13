@@ -141,6 +141,15 @@ export async function collectQuestionMedia({ includePayloads = false, snapshotId
     if (source) {
       const blob = await fetchBlob(source, 2_500_000, /^image\/(?:png|jpeg|webp|gif|svg\+xml)$/u);
       if (!blob) return;
+      // Image.decode() can stall on animated previews in a background tab.
+      if (blob.type !== 'image/svg+xml') {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          return await rasterize(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          bitmap.close();
+        }
+      }
       const objectUrl = URL.createObjectURL(blob);
       try {
         const image = await loadImage(objectUrl);
@@ -325,6 +334,7 @@ export async function collectQuestionMedia({ includePayloads = false, snapshotId
   }
 
   const selector = 'img,svg,canvas,audio,video,object[type^="image/"],[role=img],[style*="background"],' +
+    '.PlayerOptionCheckable-additionalMaterial div:has(> .PlayerMediaGalleryPreview-previewBox),' +
     'label:has(input[type=radio],input[type=checkbox]) [class],:is([role=radio],[role=checkbox],[role=option]) [class]';
   function playerFor(node) {
     if (!node.matches('audio,video')) return undefined;
@@ -337,6 +347,8 @@ export async function collectQuestionMedia({ includePayloads = false, snapshotId
     }
   }
   const nodes = Array.from(root.querySelectorAll(selector)).flatMap(node => {
+    if (node instanceof SVGSVGElement && snapshot?.entries?.some(entry =>
+      entry.data.imagePoint && entry.element.contains(node))) return [];
     const player = visible(node) ? node : playerFor(node);
     if (!player || node.closest('header,nav,footer') && !dialog ||
         node.parentElement?.closest('svg,audio,video') || node.closest('button:not([role=option])') && !node.closest(choiceSelector)) return [];
