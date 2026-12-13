@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ mcp 0.12.0 для Windows x64 в формате ZIP"></a>
+  <a href="https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.1/Mesh-MCP-0.12.1-win-x64.zip"><img src="docs/media/download.png" width="299" alt="Скачать МЭШ mcp 0.12.1 для Windows x64 в формате ZIP"></a>
   <br>
   <a href="#установка">Установка</a> · <a href="#тесты">Тесты</a> · <a href="#вопросы-и-ответы">FAQ</a> · <a href="docs/demos.md">Все видео</a>
 </p>
@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/5a1af7dd-6f69-43a7-9efd-1c28311c6e87
 
 Понадобятся **Windows x64**, **Google Chrome** с открытой сессией МЭШ и **Codex** или **Claude Code**. Node.js уже в комплекте.
 
-**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
+**1. Выберите приложение.** [Скачайте ZIP](https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.1/Mesh-MCP-0.12.1-win-x64.zip), распакуйте целиком и запустите `Install.cmd`. Отметьте нужные клиенты и нажмите **Установить**.
 
 <img src="docs/media/clients.png" width="680" alt="Первый шаг мастера Windows с выбором Codex и Claude Code.">
 

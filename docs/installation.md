@@ -1,6 +1,6 @@
 # Установка на Windows
 
-[Скачать ZIP для Windows x64](https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.0/Mesh-MCP-0.12.0-win-x64.zip) · [Релиз и контрольная сумма](https://github.com/TheLitis/mesh-mcp/releases/latest) · [Диагностика](#диагностика) · [Удаление](#удаление)
+[Скачать ZIP для Windows x64](https://github.com/TheLitis/mesh-mcp/releases/download/v0.12.1/Mesh-MCP-0.12.1-win-x64.zip) · [Релиз и контрольная сумма](https://github.com/TheLitis/mesh-mcp/releases/latest) · [Диагностика](#диагностика) · [Удаление](#удаление)
 
 Войдите в МЭШ в Google Chrome. Для работы нужен хотя бы один клиент — **Codex** или **Claude Code**. Установщик уже содержит Node.js и зависимости. Установка действует для текущей учётной записи Windows.
 

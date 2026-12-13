@@ -4,7 +4,7 @@ process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir = 'output/launch/www/';
 mkdirSync(dir, { recursive: true });
 const { version } = JSON.parse(readFileSync('package.json'));
-const page = readFileSync('site/index.html', 'utf8').replaceAll('0.12.0', version);
+const page = readFileSync('site/index.html', 'utf8').replaceAll('0.12.1', version);
 writeFileSync(dir + 'index.html', page);
 for (const [name, path] of Object.entries({
   'brand.png': 'extension/icons/brand.png',

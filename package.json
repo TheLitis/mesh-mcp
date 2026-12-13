@@ -1,6 +1,6 @@
 {
   "name": "mesh-mcp",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Локальный MCP-сервер для Дневника и тестов Московской электронной школы",
   "license": "MIT",
   "private": true,

@@ -11,9 +11,9 @@
 
 ```json
 {
-  "server": "0.12.0",
-  "bridge": "0.12.0",
-  "extension": "0.12.0",
+  "server": "0.12.1",
+  "bridge": "0.12.1",
+  "extension": "0.12.1",
   "browserConnected": true,
   "busy": false
 }
