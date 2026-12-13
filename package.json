@@ -1,6 +1,6 @@
 {
   "name": "mesh-mcp",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Локальный MCP-сервер для Дневника и тестов Московской электронной школы",
   "license": "MIT",
   "private": true,
@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node src/server.mjs",
     "reload:extension": "node src/bridge.mjs --reload-extension",
-    "check": "node --check store/connect.js && node --check src/pair.mjs && node --check scripts/build-store.mjs && node --check src/server.mjs && node --check src/compact.mjs && node --check src/mesh.mjs && node --check src/browser.mjs && node --check src/bridge.mjs && node --check src/extension-mesh.mjs && node --check extension/assessment.js && node --check extension/launch.js && node --check extension/worker.js && node --check extension/dom.js && node --check extension/media.js",
+    "check": "node --check store/connect.js && node --check src/pair.mjs && node --check scripts/build-store.mjs && node --check src/server.mjs && node --check src/compact.mjs && node --check src/mesh.mjs && node --check src/browser.mjs && node --check src/bridge.mjs && node --check src/extension-mesh.mjs && node --check extension/popup.js && node --check extension/assessment.js && node --check extension/launch.js && node --check extension/worker.js && node --check extension/dom.js && node --check extension/media.js",
     "test": "node --test"
   },
   "dependencies": {
