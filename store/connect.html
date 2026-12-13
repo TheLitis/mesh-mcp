@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подключение · МЭШ MCP</title>
+<link rel="stylesheet" href="connect.css">
+<main>
+<header><img width="56" height="56" src="icon128.png" alt=""> МЭШ MCP <span id="state" role="status">Проверяем связь</span></header>
+<section>
+<p class="tag">CHROME &nbsp; / &nbsp; WINDOWS</p>
+<h1>Подключение к компьютеру</h1>
+<p>Расширение связывает Дневник МЭШ в этом профиле Chrome с Codex или Claude Code через локальный сервер.</p>
+<ol>
+<li>Установите <a href="https://github.com/TheLitis/mesh-mcp/releases/latest" target="_blank" rel="noopener noreferrer">пакет МЭШ MCP</a> для Windows. Если раньше вы загружали расширение из папки, отключите ту копию.</li>
+<li>Запустите <b>Pair.cmd</b> из распакованного архива. Код действует две минуты. Вводите его только здесь.</li>
+</ol>
+<form>
+<label for="code">Одноразовый код</label>
+<div><input required id="code" type="password" maxlength="32" pattern="[A-Fa-f0-9]{32}" autocomplete="off" placeholder="Вставьте код из Pair.cmd"><button>Подключить</button></div>
+</form>
+<p id="info" role="alert"></p>
+</section>
+<footer>Клиент может прочитать расписание и задания, заполнить и отправить ответы. Данные могут передаваться модели. <a href="https://github.com/TheLitis/mesh-mcp/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Конфиденциальность</a></footer>
+</main>
+<script type="module" src="connect.js"></script>
+</html>

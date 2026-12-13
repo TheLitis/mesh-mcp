@@ -2,6 +2,7 @@ node_modules/
 .playwright-cli/
 output/
 extension/connection.json
+extension/connection.json.*.tmp
 .env
 .env.*
 .mcp.json

@@ -78,10 +78,10 @@ try {
     $extension = Join-Path $app 'extension'
     $runtime = Join-Path $stage "payload\runtime\node-v$nodeVersion"
     New-Item -ItemType Directory -Force -Path $scripts, $extension, $runtime | Out-Null
-    foreach ($file in @('Install.cmd','Install.ps1','Uninstall.cmd','Setup.ps1')) {
+    foreach ($file in @('Install.cmd','Install.ps1','Uninstall.cmd','Setup.ps1','Pair.cmd')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
     }
-    foreach ($file in @('package.json','package-lock.json','README.md','CHANGELOG.md','ROADMAP.md','LICENSE','CONTRIBUTING.md','SECURITY.md')) {
+    foreach ($file in @('package.json','package-lock.json','README.md','CHANGELOG.md','ROADMAP.md','LICENSE','CONTRIBUTING.md','SECURITY.md','PRIVACY.md')) {
         Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $app
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse

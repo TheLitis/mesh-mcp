@@ -57,9 +57,10 @@ try {
     if ($Uninstall -and !$hadApp) { Write-Host 'МЭШ MCP уже удалён.'; return }
     if (!$SkipStartup) { $priorStartup = Get-MeshStartup }
 
-    $token = if (Test-Path -LiteralPath $connection -PathType Leaf) {
-        (Get-Content -Raw -LiteralPath $connection | ConvertFrom-Json).token
+    $existing = if (Test-Path -LiteralPath $connection -PathType Leaf) {
+        Get-Content -Raw -LiteralPath $connection | ConvertFrom-Json
     }
+    $token = $existing.token
     if (!$token) {
         $bytes = New-Object byte[] 32
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
@@ -74,7 +75,9 @@ try {
         $stage = Join-Path $root $stageName
         $pendingApp = Join-Path $stage 'app'
         $backup = Join-Path $stage 'previous'
-        $settings = @{ token = $token; autoConnect = $true } | ConvertTo-Json -Compress
+        $settings = @{ token = $token; autoConnect = $true }
+        if ($existing.storePair) { $settings.storePair = $existing.storePair }
+        $settings = $settings | ConvertTo-Json -Compress
         try {
             New-Item -ItemType Directory -Path $stage | Out-Null
             $null = & "$env:SystemRoot\System32\robocopy.exe" $appSrc $pendingApp /E /XF connection.json /MT:8 /R:2 /W:1 /NP /NFL /NDL

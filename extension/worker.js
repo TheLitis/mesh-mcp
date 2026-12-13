@@ -787,7 +787,12 @@ async function execute({ method, args }) {
   throw new Error('Неизвестная операция MCP.');
 }
 
+const storeBuild = Boolean(chrome.runtime.getManifest().options_page);
 async function connectionSettings() {
+  if (storeBuild) {
+    const { storeToken } = await chrome.storage.local.get('storeToken');
+    return { token: storeToken, autoConnect: Boolean(storeToken) };
+  }
   const response = await fetch(chrome.runtime.getURL('connection.json'));
   return response.json();
 }
@@ -800,6 +805,10 @@ async function connect() {
     ({ token } = await connectionSettings());
   } finally {
     connecting = false;
+  }
+  if (storeBuild && !token) {
+    showBadge('waiting');
+    return;
   }
   const current = new WebSocket(endpoint);
   socket = current;
@@ -858,11 +867,30 @@ async function restoreReconnect() {
 }
 
 chrome.runtime.onStartup.addListener(() => { void restoreReconnect().catch(() => {}); });
-chrome.runtime.onInstalled.addListener(() => { void restoreReconnect().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (storeBuild && reason === 'install') void chrome.runtime.openOptionsPage();
+  void restoreReconnect().catch(() => {});
+});
+if (storeBuild) {
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.url !== chrome.runtime.getURL('connect.html') || message?.type !== 'status') return false;
+    reply({ connected: Boolean(socket?.wasConnected) });
+    return false;
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.storeToken) return;
+    if (socket) socket.close();
+    if (changes.storeToken.newValue) void enableReconnect();
+  });
+}
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === reconnectAlarm) void restoreReconnect().catch(() => {});
 });
 chrome.action.onClicked.addListener(tab => {
+  if (storeBuild && !socket?.wasConnected) {
+    void chrome.runtime.openOptionsPage();
+    return;
+  }
   if (!busy && meshUrl.test(tab.url ?? '')) {
     tabId = tab.id;
     readers.clear();

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -30,10 +30,26 @@ function respond(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-export async function startBridge(port = bridgePort) {
+export async function startBridge(port = bridgePort, settingsFile = config) {
   const token = await readToken();
-  const authorized = value => typeof value === 'string' && value.length === token.length &&
-    Buffer.byteLength(value) === token.length && timingSafeEqual(Buffer.from(value), Buffer.from(token));
+  const authorized = (value, expected = token) => typeof value === 'string' && typeof expected === 'string' &&
+    value.length === expected.length && Buffer.byteLength(value) === expected.length &&
+    timingSafeEqual(Buffer.from(value), Buffer.from(expected));
+  const settings = JSON.parse(await readFile(settingsFile, 'utf8'));
+  let paired = settings.storePair;
+  let invitation;
+  let pairing = false;
+  const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}$/;
+  const invited = () => invitation && Date.now() < invitation.expires;
+  async function savePair(next) {
+    const temporary = new URL(settingsFile.href + '.' + randomUUID() + '.tmp');
+    try {
+      await writeFile(temporary, JSON.stringify({ ...settings, storePair: next }) + '\n',
+        { flag: 'wx', mode: 0o600 });
+      await rename(temporary, settingsFile);
+      paired = next;
+    } finally { await unlink(temporary).catch(() => {}); }
+  }
   const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
   const extensionId = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex')
     .slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
@@ -46,9 +62,14 @@ export async function startBridge(port = bridgePort) {
       return;
     }
     if (request.method === 'GET' && request.url === '/status') {
-      respond(response, 200, { protocol: 1, browserConnected: Boolean(browser), busy: Boolean(pending),
+      respond(response, 200, { protocol: 1, browserConnected: Boolean(browser), busy: Boolean(pending) || pairing,
         pid: process.pid, version: manifest.version, extensionVersion: browser ? extensionVersion : null });
       return;
+    }
+    if (request.method === 'POST' && request.url === '/pair') {
+      if (browser || pairing) return respond(response, 409, { error: 'Сначала отключите прежнее расширение МЭШ MCP.' });
+      invitation = { code: randomBytes(16).toString('hex'), expires: Date.now() + 120000 };
+      return respond(response, 200, invitation);
     }
     if (request.method !== 'POST' || request.url !== '/call') {
       respond(response, 404, { error: 'Неизвестный маршрут МЭШ MCP.' });
@@ -94,9 +115,11 @@ export async function startBridge(port = bridgePort) {
   });
   const connections = new WebSocketServer({
     server, path: '/mesh', maxPayload: 8 * 1024 * 1024,
-    verifyClient: ({ origin }) => origin === 'chrome-extension://' + extensionId,
+    verifyClient: ({ origin }) => extensionOrigin.test(origin) &&
+      (origin === 'chrome-extension://' + extensionId || origin === paired?.origin || Boolean(invited())),
   });
-  connections.on('connection', socket => {
+  connections.on('connection', (socket, request) => {
+    const origin = request.headers.origin;
     const deadline = setTimeout(() => socket.terminate(), 3000);
     socket.on('error', () => socket.terminate());
     socket.once('close', () => {
@@ -114,7 +137,20 @@ export async function startBridge(port = bridgePort) {
       try { frame = JSON.parse(data); } catch { socket.terminate(); return; }
       if (!frame || typeof frame !== 'object') { socket.terminate(); return; }
       if (browser !== socket) {
-        if (browser || !authorized(frame.token)) { socket.terminate(); return; }
+        if (browser || pairing) { socket.terminate(); return; }
+        if (frame.pairCode && invited() && authorized(frame.pairCode, invitation.code)) {
+          invitation = undefined;
+          pairing = true;
+          const next = { origin, token: randomBytes(32).toString('hex') };
+          void savePair(next).then(() => {
+            socket.send(JSON.stringify({ paired: next.token }), () => socket.close());
+          }).catch(() => socket.terminate()).finally(() => { pairing = false; });
+          return;
+        }
+        const local = origin === 'chrome-extension://' + extensionId && authorized(frame.token);
+        const store = origin === paired?.origin && /^[a-f0-9]{64}$/.test(paired.token) && authorized(frame.token, paired.token);
+        if (!local && !store) { socket.terminate(); return; }
+        invitation = undefined;
         clearTimeout(deadline);
         browser = socket;
         extensionVersion = typeof frame.version === 'string' ? frame.version : null;

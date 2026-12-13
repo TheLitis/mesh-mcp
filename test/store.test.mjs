@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { chromium } from 'playwright';
+import { buildStore } from '../scripts/build-store.mjs';
+import { startBridge, readToken } from '../src/bridge.mjs';
+
+test('Store build pairs once without a bundled secret and reconnects on restart', {timeout: 45000}, async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'mesh-store-'));
+  const config = pathToFileURL(join(temp, 'connection.json'));
+  let context, bridge;
+  t.after(async () => {
+    await context?.close();
+    await bridge?.close();
+    await rm(temp, {recursive:true,force:true});
+  });
+  const dir = await buildStore(temp);
+  assert.ok(!(await readdir(dir)).includes('connection.json'));
+  const token = await readToken();
+  await writeFile(config, JSON.stringify({ token }));
+  bridge = await startBridge(0, config);
+  const port = bridge.port;
+  const endpoint = 'http://127.0.0.1:' + port;
+  const headers = {authorization: 'Bearer ' + token};
+  const getCode = async () => (await (await fetch(endpoint + '/pair', {method:'POST', headers})).json()).code;
+  const status = async () => (await fetch(endpoint + '/status', {headers})).json();
+  assert.equal((await fetch(endpoint + '/pair', {method:'POST'})).status,403);
+  const expired = await getCode();
+  const valid = await getCode();
+  for (const file of ['manifest.json', 'worker.js', 'connect.js']) {
+    const path = join(dir, file);
+    const original = await readFile(path, 'utf8');
+    assert.ok(!original.includes(token));
+    await writeFile(path, original.replace('127.0.0.1:48237','127.0.0.1:' + port));
+  }
+  const launch = () => chromium.launchPersistentContext(join(temp,'profile'), {
+    channel: 'chromium', args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir],
+  });
+  context = await launch();
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const options = new URL('connect.html', worker.url()).href;
+  // The install handler opens this page itself. Navigating another blank
+  // tab concurrently can race Chrome's openOptionsPage().
+  const page = context.pages().find(tab => tab.url() === options) ??
+    await context.waitForEvent('page', {predicate: tab => tab.url() === options, timeout: 8000});
+  await page.locator('#code').fill(expired);
+  await page.locator('button').click();
+  await page.getByText(/Не удалось подключиться/).waitFor({timeout:6000});
+  assert.equal((await status()).browserConnected,false);
+  await page.locator('#code').fill(valid);
+  await page.locator('button').click();
+  await page.getByText('Подключено',{exact:true}).waitFor({timeout:6000});
+  assert.ok((await status()).browserConnected);
+  assert.equal((await fetch(endpoint + '/pair', {method:'POST',headers})).status,409);
+  const stored = JSON.parse(await readFile(config,'utf8'));
+  assert.notEqual(stored.storePair.token,token);
+  assert.equal(stored.token,token);
+  await context.close();
+  await bridge.close();
+  bridge = await startBridge(port,config);
+  context = await launch();
+  const again = await context.newPage();
+  await again.goto(options);
+  await again.getByText('Подключено',{exact:true}).waitFor({timeout:8000});
+  assert.ok((await status()).browserConnected);
+});

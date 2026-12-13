@@ -55,7 +55,11 @@ if (op === 'get') {
 else process.exit(2);
 '@
     Invoke-TestSetup
-    $key = (Get-FileHash -LiteralPath $pairing).Hash
+    if (!(Test-Path -LiteralPath (Join-Path $folder 'Pair.cmd'))) { throw 'Missing pairing command.' }
+    $initial = Get-Content -Raw -LiteralPath $pairing | ConvertFrom-Json
+    $store = @{ origin = 'chrome-extension://' + ('a' * 32); token = 'b' * 64 }
+    $initial | Add-Member -NotePropertyName storePair -NotePropertyValue $store
+    Set-Content -LiteralPath $pairing -Encoding ASCII -Value ($initial | ConvertTo-Json -Compress)
     $old = Join-Path $root 'app\obsolete.txt'
     Set-Content -LiteralPath $old -Value 'must disappear on update'
     $codex = Join-Path $bin 'codex.json'
@@ -68,7 +72,10 @@ else process.exit(2);
     }
     Invoke-TestSetup
     if (Test-Path -LiteralPath $old) { throw 'Obsolete file left behind.' }
-    if ((Get-FileHash -LiteralPath $pairing).Hash -ne $key) { throw 'Pairing changed during upgrade.' }
+    $updated = Get-Content -Raw -LiteralPath $pairing | ConvertFrom-Json
+    if ($updated.token -cne $initial.token -or $updated.storePair.token -cne $store.token -or
+        $updated.storePair.origin -cne $store.origin) { throw 'Pairing changed during upgrade.' }
+    $key = (Get-FileHash -LiteralPath $pairing).Hash
     foreach ($file in @($codex,$claude)) {
         if ((Get-Content -LiteralPath $file -Encoding UTF8 -Raw | ConvertFrom-Json).command -ne $expectedNode) {
             throw 'Runtime path not updated.'
