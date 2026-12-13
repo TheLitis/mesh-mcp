@@ -295,7 +295,7 @@ globalThis.countSnapshotsFixture = () => {
     { id: control(view, 'Индуктивность', 'checkbox'), value: true },
     { id: control(view, 'Ёмкость', 'checkbox'), value: 'не подходит' },
   ] });
-  assert.equal(interrupted.answerOutcome.applied, 1);
+  assert.equal(interrupted.answerOutcome.applied, 0);
   assert.equal(interrupted.answerOutcome.saved, false);
   assert.equal(interrupted.answerOutcome.advanced, false);
   assert.equal(interrupted.assessment.number, 1);

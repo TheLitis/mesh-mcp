@@ -18,6 +18,8 @@ const instructions = [
   ['matching', 'Установите соответствие между объектами двух столбцов'],
   ['grouping', 'Распределите по группам утверждения'],
   ['ordering', 'Распределите объекты по порядку'],
+  ['ordering', 'Упорядочивание элементов'],
+  ['ordering', 'Расставьте этапы'],
   ['timeline', 'Лента времени'],
   ['openResponse', 'Дайте развёрнутый ответ'],
 ];
@@ -66,6 +68,81 @@ test('различает сохранение открытого ответа и
   });
   assert.deepEqual(reply, { applied: 1, saved: true, advanced: false });
   assert.equal(await page.locator('textarea').inputValue(), 'Первая строка.\nВторая строка.');
+});
+
+test('проверяет пакет целиком до первого клика и перед сохранением', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <p id="heading">ЗАДАНИЕ 1</p><p>Множественный ввод</p>
+    <input type="number" onchange="this.value='0'">
+    <input type="radio" onclick="event.preventDefault()">
+    <input type="checkbox" id="first">
+    <input type="checkbox" onchange="document.getElementById('first').checked=false">
+    <select aria-label="Список"><option value="1">Один</option><option value="2">Два</option></select>
+    <button id="next" onclick="document.querySelector('#heading').textContent='ЗАДАНИЕ 2'">Далее</button>
+    <button id="save" onclick="this.textContent='Изменить ответ'">Ответить</button>` }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+  const run = answers => page.evaluate(async answers => {
+    const snapshotId = crypto.randomUUID();
+    await fixtureMeshDom('read', { snapshotId });
+    return fixtureMeshDom('answerQuestion', { snapshotId, answers });
+  }, answers);
+  for (const [answers, expected] of [
+    [[{ index: 0, value: '42' }], 0],
+    [[{ index: 1 }], 0],
+    [[{ index: 2, value: true }, { index: 5 }], 0],
+    [[{ index: 2 }, { index: 4, value: 'Нет такого варианта' }], 0],
+    [[{ index: 2 }, { index: 3, value: true }], 2],
+  ]) {
+    const result = await run(answers);
+    assert.equal(result.saved, false, JSON.stringify(result));
+    assert.equal(result.applied, expected);
+    assert.equal(await page.locator('#save').innerText(), 'Ответить');
+    assert.equal(await page.locator('#heading').innerText(), 'ЗАДАНИЕ 1');
+    assert.equal(await page.locator('#first').isChecked(), false);
+  }
+  assert.equal((await run([{ index: 4, value: 'Два' }])).saved, true);
+  assert.equal(await page.locator('select').inputValue(), '2');
+});
+
+test('восстанавливает поля после перерисовки и не принимает ручной переход за сохранение', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <p id="heading">ЗАДАНИЕ 1</p><p>Ввод слов в тексте</p>
+    <section><input aria-label="Заполните пропуск"><input aria-label="Заполните пропуск"></section>
+    <button id="save" onclick="this.textContent=location.search?'Ошибка':'Изменить ответ'">Ответить</button>
+    <button id="next" onclick="document.querySelector('#heading').textContent='ЗАДАНИЕ 2'">Далее</button>
+    <script>
+      document.querySelector('section').onchange = event => {
+        const area = event.currentTarget;
+        area.replaceChildren(...Array.from(area.children, child => child.cloneNode(true)));
+      };
+    </script>` }));
+  for (const manual of [false, true]) {
+    await page.goto('https://uchebnik.mos.ru/exam/challenge/1' + (manual ? '?manual' : ''));
+    await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+    const pending = page.evaluate(async () => {
+      const snapshotId = 'gaps';
+      await fixtureMeshDom('read', { snapshotId });
+      return fixtureMeshDom('answerQuestion', { snapshotId, answers: [
+        { index: 0, value: 'лето' }, { index: 1, value: 'зима' },
+      ] });
+    });
+    if (manual) {
+      await page.getByText('Ошибка', { exact: true }).waitFor({ timeout: 3000 });
+      await page.locator('#next').click();
+    }
+    const result = await pending;
+    assert.equal(result.saved, !manual, JSON.stringify(result));
+    assert.equal(result.advanced, false);
+    if (manual) assert.match(result.reason, /Вы начали работать/);
+    assert.deepEqual(await page.locator('input').evaluateAll(nodes => nodes.map(node => node.value)), ['лето', 'зима']);
+  }
 });
 
 test('привязывает события к указанным датам и проверяет каждое размещение', async t => {
@@ -169,8 +246,9 @@ test('сохраняет пакет сортировки и пропусков �
       document.querySelector('#save').onclick = event => event.target.textContent = 'Изменить ответ';
       const mode = location.pathname.split('/').pop();
       let carried;
-      if (mode === 'sort') {
-        instruction.textContent = 'Распределите объекты по порядку';
+      if (mode.startsWith('sort')) {
+        instruction.textContent = { sort: 'Распределите объекты по порядку', sort2: 'Упорядочивание элементов',
+          sort3: 'Расставьте этапы' }[mode];
         const order = ['В', 'Б', 'А'];
         const draw = () => task.innerHTML = order.map((item, index) =>
           '<button data-rbd-draggable-id="' + item + '">' + (index + 1) + '. ' + item + '</button>').join('');
@@ -200,7 +278,7 @@ test('сохраняет пакет сортировки и пропусков �
         draw();
       }
     </script>` }));
-  for (const mode of ['sort', 'fill', 'reject']) {
+  for (const mode of ['sort', 'sort2', 'sort3', 'fill', 'reject']) {
     await page.goto('https://uchebnik.mos.ru/exam/challenge/' + mode);
     await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
     const outcome = await page.evaluate(async mode => {
@@ -208,15 +286,15 @@ test('сохраняет пакет сортировки и пропусков �
       const { controls } = await globalThis.fixtureMeshDom('read', { snapshotId });
       const index = label => controls.findIndex(control => control.label === label);
       const targets = controls.flatMap((control, index) => control.placeholder ? [index] : []);
-      const input = mode === 'sort' ? { order: ['3. А', '2. Б', '1. В'].map(index), answers: [] } : {
+      const input = mode.startsWith('sort') ? { order: ['3. А', '2. Б', '1. В'].map(index), answers: [] } : {
         answers: ['Первое слово', 'Второе слово'].map((label, position) => ({ index: index(label), pairIndex: targets[position] })),
       };
       return globalThis.fixtureMeshDom('answerQuestion', { snapshotId, ...input });
     }, mode);
     assert.equal(outcome.saved, mode !== 'reject', JSON.stringify(outcome));
-    assert.equal(outcome.applied, { sort: 3, fill: 2, reject: 1 }[mode]);
+    assert.equal(outcome.applied, mode.startsWith('sort') ? 3 : { fill: 2, reject: 1 }[mode]);
     assert.equal(await page.locator('#save').innerText(), mode === 'reject' ? 'Ответить' : 'Изменить ответ');
-    if (mode === 'sort') assert.deepEqual(await page.locator('#task button').allInnerTexts(), ['1. А', '2. Б', '3. В']);
+    if (mode.startsWith('sort')) assert.deepEqual(await page.locator('#task button').allInnerTexts(), ['1. А', '2. Б', '3. В']);
   }
 });
 

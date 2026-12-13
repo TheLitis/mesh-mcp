@@ -30,13 +30,12 @@ export async function meshDom(method, args) {
   const inputRevision = () => globalThis.meshMcpInput.revision;
   const interrupted = 'Вы начали работать во вкладке МЭШ. Обновите снимок перед продолжением.';
   const taskText = document.body?.innerText ?? '';
-  const matching = /Установите соответствие|Сопоставьте|Распределите по группам/iu.test(taskText);
+  const matching = /Установите соответствие|Сопоставьте|Распределите по группам|Распределение элементов по группам|Один к одному/iu.test(taskText);
   const timeline = /(?:^|\n)(?:Лента времени|Расположите события на ленте времени|Распределите события по времени|Расстановка дат на временной ленте)/iu.test(taskText);
-  const ordering = /Распределите объекты по порядку|Расставьте этапы/iu.test(taskText);
-  const openResponse = /(?:^|\n)(?:Открытый ответ|Дайте разв[её]рнутый ответ|Введите ответ в текстовое поле|Ответ с ручной проверкой)/iu.test(taskText);
+  const ordering = /Распределите объекты по порядку|Упорядочивание элементов|Расставьте этапы/iu.test(taskText);
   const fill = /Заполните пропуски подходящими|Подстановка (?:слов|элементов)/iu.test(taskText);
-  const table = /Заполните пустые ячейки таблицы/iu.test(taskText);
-  const dropdownGaps = /Выберите подходящий вариант в выпадающем списке/iu.test(taskText);
+  const table = /Заполните пустые ячейки таблицы|Заполнение таблицы/iu.test(taskText);
+  const dropdownGaps = /(?:^|\n)(?:Выпадающий список|Выберите.*в выпадающ.+списк)/iu.test(taskText);
   const catalogueFilters = location.pathname === '/catalogue' ?
     ',[class*="_dropdownLabel_"]' : '';
   const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
@@ -190,7 +189,7 @@ export async function meshDom(method, args) {
         other !== entry && entry.element.contains(other.element)));
     }
     globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
-    const body = document.body?.innerText ?? '';
+    const body = taskText;
     const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
     const score = /(?:балл|результат|оценка|правильн).{0,55}\d|\d.{0,30}(?:балл|правильн)/iu;
     const scoreCandidates = lines.flatMap((line, index) => {
@@ -398,6 +397,61 @@ export async function meshDom(method, args) {
       entry.data.width <= 32 && entry.data.height <= 32;
     const hasConnectors = answer => matching && isConnector(snapshot.entries[answer.index]) &&
       isConnector(snapshot.entries[answer.pairIndex]);
+    // Validate the entire batch before touching the page. A navigational button
+    // can share the same snapshot with the answer controls.
+    const ordinary = [];
+    for (const [position, answer] of args.answers.entries()) {
+      const { index, pairIndex, value } = answer;
+      const source = snapshot.entries[index];
+      const data = source?.data;
+      const valid = data && !data.disabled && !data.href && source.element.isConnected && targetVisible(source.element);
+      let accepted = false;
+      if (valid && pairIndex !== undefined) {
+        const peer = snapshot.entries[pairIndex];
+        accepted = value === undefined && index !== pairIndex && data.matching && peer?.data.matching &&
+          !peer.data.disabled && peer.element.isConnected && targetVisible(peer.element) &&
+          (fill || timeline || hasConnectors(answer));
+      } else if (valid) {
+        if (typeof value === 'string') {
+          accepted = data.editable || data.options?.filter(option => option.label === value).length === 1;
+        } else {
+          accepted = value === undefined ? choices.includes(data.kind) :
+            typeof value === 'boolean' && data.kind === 'checkbox';
+        }
+        ordinary.push(answer);
+      }
+      if (!accepted) return finish(0, false, false, 'Недопустимый элемент или значение в ответе №' + (position + 1) + '.');
+    }
+    if (ordinary.length && ordinary.length !== args.answers.length) {
+      return finish(0, false, false, 'Передайте пары отдельно от обычных ответов.');
+    }
+    // Text gaps can remount all inputs after a keystroke. Rebind only when
+    // every field still has the same role, label and position in the question.
+    const fields = snapshot.entries.filter(entry => entry.data.editable);
+    const rebindFields = () => {
+      const live = Array.from(document.querySelectorAll(selector)).filter(targetVisible)
+        .map(element => ({ element, data: describe(element) })).filter(entry => entry.data?.editable);
+      if (live.length !== fields.length || !live.every(({ element, data }, i) =>
+        data.kind === fields[i].data.kind && data.label === fields[i].data.label &&
+        (!fields[i].element.isConnected || fields[i].element === element))) return false;
+      fields.forEach((field, i) => { field.element = live[i].element; });
+      return true;
+    };
+    const confirmed = ({ index, value }) => {
+      const entry = snapshot.entries[index];
+      if (!entry.element.isConnected && (!entry.data.editable || !rebindFields())) return false;
+      const { element, data } = entry;
+      if (data.options) {
+        const expected = data.options.find(option => option.label === value);
+        return element.selectedIndex === expected.index && element.options[expected.index]?.label === value;
+      }
+      if (data.editable) {
+        const actual = element.isContentEditable ? element.innerText : element.value;
+        return String(actual ?? '').replace(/\r\n?/g, '\n') === value.replace(/\r\n?/g, '\n');
+      }
+      const current = describe(element);
+      return current?.kind === data.kind && current.selected === (value ?? true);
+    };
     const closeTo = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 24;
     function connector(index) {
       const entry = snapshot.entries[index];
@@ -645,6 +699,10 @@ export async function meshDom(method, args) {
             ? interrupted : 'МЭШ не отобразила связь. Ответ не сохранён.');
           verified.push(answer);
         } else {
+          const entry = snapshot.entries[answer.index];
+          if (entry.data.editable && !entry.element.isConnected && !rebindFields()) {
+            return finish(applied, false, false, 'Состав полей изменился. Прочитайте текущий вопрос.');
+          }
           await apply(answer);
         }
       } catch (error) {
@@ -652,16 +710,9 @@ export async function meshDom(method, args) {
       }
       applied++;
       await settleEvent();
-      const element = snapshot.entries[answer.index]?.element;
-      if (openResponse && typeof answer.value === 'string') {
-        const actual = element?.isContentEditable ? element.innerText : element?.value;
-        if (!element?.isConnected || String(actual ?? '').replace(/\r\n?/g, '\n') !== answer.value.replace(/\r\n?/g, '\n')) {
-          return finish(applied - 1, false, false, 'Редактор МЭШ не подтвердил введённый текст.');
-        }
-      }
-      if (typeof answer.value === 'boolean' &&
-          (!element?.isConnected || describe(element)?.selected !== answer.value)) {
-        return finish(applied - 1, false, false, 'МЭШ не подтвердила состояние флажка.');
+      if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+      if (answer.pairIndex === undefined && !confirmed(answer)) {
+        return finish(applied - 1, false, false, 'МЭШ не подтвердила значение ответа №' + applied + '.');
       }
     }
     if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
@@ -669,6 +720,8 @@ export async function meshDom(method, args) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
     }
     try {
+      const changed = ordinary.findIndex(answer => !confirmed(answer));
+      if (changed !== -1) return finish(applied, false, false, 'Ответ №' + (changed + 1) + ' изменился до сохранения.');
       if (verifyPlacement && !verifyPlacement()) {
         return finish(applied, false, false, 'МЭШ изменила размещение до сохранения.');
       }
@@ -679,29 +732,29 @@ export async function meshDom(method, args) {
       return finish(applied, false, false, error.message);
     }
     const confirmSave = save => new Promise(resolve => {
-      const current = () => Boolean(heading() && heading() !== original || button('Изменить ответ') && !dirty());
-      const observer = new MutationObserver(() => { if (current()) complete(true); });
-      const timer = setTimeout(() => complete(current()), 3500);
+      const check = () => {
+        if (snapshot.inputRevision !== inputRevision()) return complete(false);
+        const title = heading();
+        if (title && (title !== original || button('Изменить ответ') && !dirty())) complete(true);
+      };
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(() => complete(false), 3500);
       function complete(value) {
         observer.disconnect();
         clearTimeout(timer);
         resolve(value);
       }
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
       save.click();
-      if (current()) complete(true);
+      check();
     });
     const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
     const save = saveButton();
     if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
-    let saved = await confirmSave(save);
-    if (verifyPlacement && !saved && currentQuestion() && verifyPlacement()) {
-      const retry = saveButton();
-      if (retry) saved = await confirmSave(retry);
-    }
+    const saved = await confirmSave(save);
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
     if (!saved) return finish(applied, false, false, 'МЭШ пока не подтвердила сохранение.');
     if (heading() !== original) return finish(applied, true, true);
-    if (snapshot.inputRevision !== inputRevision()) return finish(applied, true, false, interrupted);
     const next = args.advance && button('Далее');
     if (next) {
       next.click();
@@ -714,6 +767,7 @@ export async function meshDom(method, args) {
         check();
       });
     }
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, true, false, interrupted);
     return finish(applied, true, Boolean(heading() && heading() !== original));
   }
   const entry = snapshot?.entries[args.index];
