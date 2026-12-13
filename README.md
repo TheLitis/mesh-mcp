@@ -1,6 +1,6 @@
 <h1 align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/media/banner-mobile.png">
+    <source media="(max-width: 920px)" srcset="docs/media/banner-mobile.png">
     <img src="docs/media/banner.png" alt="МЭШ MCP — Дневник и тесты в чате Codex и Claude Code">
   </picture>
 </h1>

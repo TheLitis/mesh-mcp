@@ -46,8 +46,8 @@
 **При переходе с исходников** отключите прежний автозапуск. Выполните в PowerShell из старой папки проекта
 
 ```powershell
-$file = 'install-background' +
-  '-bridge.ps1'
+$file = 'install-' +
+  'background-bridge.ps1'
 & ".\scripts\$file" -Remove
 ```
 
@@ -88,8 +88,8 @@ claude mcp remove `
 
 $root = $env:LOCALAPPDATA
 $dir = 'MeshMcp\app\scripts'
-$file = 'install-background' +
-  '-bridge.ps1'
+$file = 'install-' +
+  'background-bridge.ps1'
 $bridge = "$root\$dir\$file"
 powershell.exe -NoProfile `
   -ExecutionPolicy Bypass `
