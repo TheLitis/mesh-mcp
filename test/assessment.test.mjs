@@ -243,7 +243,13 @@ test('сохраняет пакет сортировки и пропусков �
     <script>
       const task = document.querySelector('#task');
       const instruction = document.querySelector('#instruction');
-      document.querySelector('#save').onclick = event => event.target.textContent = 'Изменить ответ';
+      let blockedUntil = 0;
+      for (const type of ['pointerup', 'drop']) {
+        task.addEventListener(type, () => { blockedUntil = performance.now() + 100; });
+      }
+      document.querySelector('#save').onclick = event => {
+        if (performance.now() >= blockedUntil) event.target.textContent = 'Изменить ответ';
+      };
       const mode = location.pathname.split('/').pop();
       let carried;
       if (mode.startsWith('sort')) {

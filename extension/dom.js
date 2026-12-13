@@ -800,6 +800,9 @@ export async function meshDom(method, args) {
     } catch (error) {
       return finish(applied, false, false, snapshot.inputRevision !== inputRevision() ? interrupted : error.message);
     }
+    // Let the player release its post-drag click guard before rechecking the
+    // layout and clicking Save once. Never retry a potentially accepted save.
+    if (verifyPlacement) await wait(180);
     for (const answer of verifyPlacement ? [] : args.answers) {
       if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
       if (heading() !== original || location.href !== snapshot.url) {
