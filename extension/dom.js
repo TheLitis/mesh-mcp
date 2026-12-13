@@ -802,7 +802,9 @@ export async function meshDom(method, args) {
     }
     // Let the player release its post-drag click guard before rechecking the
     // layout and clicking Save once. Never retry a potentially accepted save.
-    if (verifyPlacement) await wait(180);
+    // Use the page's timer queue here: a worker delay can finish before the
+    // player's throttled cleanup callbacks run in a background tab.
+    if (verifyPlacement) await new Promise(resolve => setTimeout(resolve, 180));
     for (const answer of verifyPlacement ? [] : args.answers) {
       if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
       if (heading() !== original || location.href !== snapshot.url) {
