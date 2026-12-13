@@ -1,7 +1,8 @@
 ﻿param(
     [string] $InstallRoot = (Join-Path $env:LOCALAPPDATA 'MeshMcp'),
     [switch] $SkipBrowser,
-    [switch] $SkipStartup
+    [switch] $SkipStartup,
+    [switch] $Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,45 +19,9 @@ function Find-Executable {
     }
 }
 
-function Get-ExistingPairing {
-    param([string] $Path)
-    if (Test-Path -LiteralPath $Path -PathType Leaf) {
-        return (Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json).token
-    }
-    if ($SkipStartup) { return }
-    $startup = Get-ItemPropertyValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' `
-        -Name 'MeshMcpBridge' -ErrorAction SilentlyContinue
-    if ($startup -notmatch '"([^"\r\n]+\\scripts\\start-bridge\.vbs)"') { return }
-    $previousRoot = Split-Path -Parent (Split-Path -Parent $Matches[1])
-    $previousConfig = Join-Path $previousRoot 'extension\connection.json'
-    if (Test-Path -LiteralPath $previousConfig -PathType Leaf) {
-        return (Get-Content -Raw -LiteralPath $previousConfig | ConvertFrom-Json).token
-    }
-}
-
-function Register-Codex {
-    if (!$codex) { return 'приложение не найдено' }
-    $ErrorActionPreference = 'Continue'
-    & $codex mcp get mesh --json *> $null
-    if ($LASTEXITCODE -eq 0) { return 'сохранена существующая запись mesh' }
-    & $codex mcp add mesh -- $node $server *> $null
-    if ($LASTEXITCODE -eq 0) { return 'MCP подключён' }
-    throw "Codex не добавил MCP (код $LASTEXITCODE)."
-}
-
-function Register-Claude {
-    if (!$claude) { return 'приложение не найдено' }
-    $ErrorActionPreference = 'Continue'
-    $output = & $claude mcp add --scope user --transport stdio mesh -- $node $server 2>&1
-    if ($LASTEXITCODE -eq 0) { return 'MCP подключён' }
-    if (($output -join "`n") -match '(?i)MCP server mesh already exists') {
-        return 'сохранена существующая запись mesh'
-    }
-    throw "Claude Code не добавил MCP (код $LASTEXITCODE)."
-}
-
+. (Join-Path $PSScriptRoot 'Setup.ps1')
 try {
-    Write-Host 'Установка МЭШ MCP'
+    if ($Uninstall) { Write-Host 'Удаление МЭШ MCP' } else { Write-Host 'Установка МЭШ MCP' }
     $payload = Join-Path $PSScriptRoot 'payload'
     $runtimeSrc = Get-ChildItem -LiteralPath (Join-Path $payload 'runtime') -Directory | Select-Object -First 1
     $appSrc = Join-Path $payload 'app'
@@ -65,7 +30,7 @@ try {
         !(Test-Path -LiteralPath (Join-Path $appSrc 'node_modules\@modelcontextprotocol\sdk\package.json'))) {
         throw 'Распакуйте ZIP целиком и запустите Install.cmd из распакованной папки.'
     }
-    $root = [IO.Path]::GetFullPath($InstallRoot)
+    $root = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
     $app = Join-Path $root 'app'
     $extension = Join-Path $app 'extension'
     $connection = Join-Path $extension 'connection.json'
@@ -76,14 +41,25 @@ try {
     $locked = $mutex.WaitOne(0)
     if (!$locked) { throw 'Установка уже выполняется.' }
 
-    New-Item -ItemType Directory -Force -Path $app, (Split-Path -Parent $runtime) | Out-Null
-    if (!(Test-Path -LiteralPath $node -PathType Leaf)) {
-        Copy-Item -LiteralPath $runtimeSrc.FullName -Destination (Split-Path -Parent $runtime) -Recurse -Force
+    if ($runtimeSrc.Name -notmatch '^node-v\d+\.\d+\.\d+$') { throw 'Неизвестный каталог Node.js.' }
+    $hadApp = Test-Path -LiteralPath $app
+    if ($hadApp) {
+        $current = Get-Item -LiteralPath $app
+        if (($current.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-Content -Raw -LiteralPath (Join-Path $app 'package.json') | ConvertFrom-Json).name -ne 'mesh-mcp') {
+            throw 'В выбранном каталоге находится другое приложение.'
+        }
     }
-    $null = & "$env:SystemRoot\System32\robocopy.exe" $appSrc $app /E /XF connection.json /R:2 /W:1
-    if ($LASTEXITCODE -ge 8) { throw 'Часть файлов не скопировалась. Закройте установщик и запустите его ещё раз.' }
+    $runtimeRoot = Join-Path $root 'runtime'
+    if ((Test-Path -LiteralPath $runtimeRoot) -and ((Get-Item -LiteralPath $runtimeRoot).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Ожидался обычный каталог runtime.'
+    }
+    if ($Uninstall -and !$hadApp) { Write-Host 'МЭШ MCP уже удалён.'; return }
+    if (!$SkipStartup) { $priorStartup = Get-MeshStartup }
 
-    $token = Get-ExistingPairing -Path $connection
+    $token = if (Test-Path -LiteralPath $connection -PathType Leaf) {
+        (Get-Content -Raw -LiteralPath $connection | ConvertFrom-Json).token
+    }
     if (!$token) {
         $bytes = New-Object byte[] 32
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
@@ -91,24 +67,72 @@ try {
         $token = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
     }
     if ($token -cnotmatch '^[a-f0-9]{64}$') { throw 'Сохранённый ключ подключения повреждён.' }
-    $existing = if (Test-Path -LiteralPath $connection -PathType Leaf) {
-        Get-Content -Raw -LiteralPath $connection | ConvertFrom-Json
-    }
-    if (!$existing.autoConnect) {
-        $settings = @{ token = $token; autoConnect = $true } | ConvertTo-Json -Compress
-        [IO.File]::WriteAllText($connection, $settings, (New-Object Text.UTF8Encoding($false)))
-    }
 
-    if (!$SkipStartup) {
-        & (Join-Path $app 'scripts\install-background-bridge.ps1') -NodePath $node
-        $connected = $null
-        for ($i = 0; !$connected -and $i -lt 12; $i++) {
+    if (!$Uninstall) {
+        New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
+        $stageName = 'stage-' + [guid]::NewGuid().ToString('N')
+        $stage = Join-Path $root $stageName
+        $pendingApp = Join-Path $stage 'app'
+        $backup = Join-Path $stage 'previous'
+        $settings = @{ token = $token; autoConnect = $true } | ConvertTo-Json -Compress
+        try {
+            New-Item -ItemType Directory -Path $stage | Out-Null
+            $null = & "$env:SystemRoot\System32\robocopy.exe" $appSrc $pendingApp /E /XF connection.json /MT:8 /R:2 /W:1 /NP /NFL /NDL
+            if ($LASTEXITCODE -ge 8) { throw 'Не удалось подготовить новую версию.' }
+            [IO.File]::WriteAllText((Join-Path $pendingApp 'extension\connection.json'), $settings, (New-Object Text.UTF8Encoding($false)))
+            $package = Get-Content -Raw -LiteralPath (Join-Path $pendingApp 'package.json') | ConvertFrom-Json
+            $manifest = Get-Content -Raw -LiteralPath (Join-Path $pendingApp 'extension\manifest.json') -Encoding UTF8 | ConvertFrom-Json
+            if ($package.name -ne 'mesh-mcp' -or !$package.version -or $package.version -ne $manifest.version) {
+                throw 'Версии сервера и расширения в архиве не совпадают.'
+            }
+            if (!(Test-Path -LiteralPath $runtime)) {
+                $nextRuntime = Join-Path $stage $runtimeSrc.Name
+                Copy-Item -LiteralPath $runtimeSrc.FullName -Destination $nextRuntime -Recurse
+                [IO.Directory]::Move($nextRuntime, $runtime)
+            }
+            if ((Get-FileHash -LiteralPath $node).Hash -ne (Get-FileHash -LiteralPath (Join-Path $runtimeSrc.FullName 'node.exe')).Hash) {
+                throw 'Контрольная сумма установленной среды Node.js не совпадает с архивом.'
+            }
+            Push-Location -LiteralPath $pendingApp
             try {
-                $connected = Invoke-RestMethod -Uri 'http://127.0.0.1:48237/status' `
-                    -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 1
-            } catch { Start-Sleep -Milliseconds 250 }
+                & $node --input-type=module -e "import '@modelcontextprotocol/sdk/server/mcp.js'; import './src/extension-mesh.mjs'; import './src/compact.mjs'; import './src/mesh.mjs'; import './src/browser.mjs'; import './extension/dom.js'; import './extension/assessment.js'; import './extension/media.js'; import './extension/launch.js'"
+                if ($LASTEXITCODE -ne 0) { throw 'Новая версия не прошла проверку зависимостей.' }
+                foreach ($script in @('src/server.mjs', 'extension/worker.js')) {
+                    & $node --check $script
+                    if ($LASTEXITCODE -ne 0) { throw "Новая версия не прошла проверку $script." }
+                }
+            } finally { Pop-Location }
+
+            if (!$SkipStartup) { $previousNode = Stop-MeshBridge }
+            try {
+                if ($hadApp) { [IO.Directory]::Move($app, $backup) }
+                [IO.Directory]::Move($pendingApp, $app)
+                $installed = $true
+                if (!$SkipStartup) {
+                    $newBridge = Start-MeshBridge $node $package.version
+                    & (Join-Path $app 'scripts\install-background-bridge.ps1') -NodePath $node -RegisterOnly
+                }
+            } catch {
+                if ($newBridge -and !$newBridge.HasExited) { $newBridge.Kill(); $null = $newBridge.WaitForExit(5000) }
+                if ($installed) { [IO.Directory]::Move($app, $pendingApp) }
+                if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $app) }
+                if ($previousNode) {
+                    Start-Process -FilePath $previousNode -ArgumentList ('"' + (Join-Path $app 'src\bridge.mjs') + '"') -WindowStyle Hidden
+                }
+                throw
+            }
+            $committed = $true
+            Write-Host "Установлена версия $($package.version)."
+        } finally {
+            if ($committed -or !(Test-Path -LiteralPath $backup)) {
+                Remove-SetupDirectory $stage $root $stageName
+            } else {
+                Write-Warning "Сохранена предыдущая установка: $backup"
+            }
         }
-        if ($connected.protocol -ne 1) { throw 'Локальный процесс не ответил на порту 48237. Проверьте прежнюю установку МЭШ MCP.' }
+    } elseif (!$SkipStartup) {
+        $null = Stop-MeshBridge
+        if ($priorStartup) { Remove-ItemProperty -LiteralPath $runKey -Name $runEntry }
     }
 
     $codexBin = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
@@ -119,10 +143,22 @@ try {
         -Paths @((Join-Path $env:USERPROFILE '.local\bin\claude.exe'), (Join-Path $env:APPDATA 'npm\claude.cmd'))
     $failed = $false
     foreach ($client in @('Codex', 'Claude')) {
-        try { Write-Host ('{0}: {1}' -f $client, (& "Register-$client")) }
+        try { Write-Host ('{0}: {1}' -f $client, (Set-MeshClient $client (Get-Variable -Name $client -ValueOnly))) }
         catch { $failed = $true; Write-Warning $_.Exception.Message }
     }
 
+    if ($Uninstall) {
+        if ($failed) { throw 'Проверьте регистрации клиентов и повторите удаление.' }
+        Remove-SetupDirectory $app $root 'app'
+        foreach ($folder in Get-ChildItem -LiteralPath $runtimeRoot -Directory) {
+            $candidate = Join-Path $folder.FullName 'node.exe'
+            if ((Test-ManagedRuntime $candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+                Remove-SetupDirectory $folder.FullName $runtimeRoot $folder.Name
+            }
+        }
+        Write-Host 'МЭШ MCP удалён. Удалите расширение через chrome://extensions. Профиль Chrome сохранён.'
+        return
+    }
     if (!$SkipBrowser) {
         $chromePaths = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) |
             Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Google\Chrome\Application\chrome.exe' }
