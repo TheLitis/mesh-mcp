@@ -37,6 +37,12 @@ chrome.tabs.onCreated.addListener(() => { tabEvents.created++; });
 chrome.tabs.onRemoved.addListener(() => { tabEvents.removed++; });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || sender.tab?.id !== tabId ||
+      ![45, 180, 1000].includes(message?.dragDelay)) return false;
+  setTimeout(() => reply(true), message.dragDelay);
+  return true;
+});
 
 async function mediaFromFrame(documentId, options) {
   let deadline;

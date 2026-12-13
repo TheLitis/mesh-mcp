@@ -42,7 +42,16 @@ export async function meshDom(method, args) {
     '[data-rfd-draggable-id],[data-rfd-droppable-id]';
   const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
   const settleEvent = () => scheduler.postTask(() => {}, { priority: 'user-visible' });
-  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // Chrome coalesces timers in background documents. Keep the same minimum
+  // animation interval while measuring it in the extension's worker.
+  const wait = async ms => {
+    if (document.hidden && globalThis.chrome?.runtime?.id) {
+      try {
+        if (await chrome.runtime.sendMessage({ dragDelay: ms }) === true) return;
+      } catch { /* An extension reload may invalidate this context. */ }
+    }
+    await new Promise(resolve => setTimeout(resolve, ms));
+  };
   const relationPoint = '.RelationsPoint-inner';
   const relationGroup = '.RelationsPoint-innerRelatedGroup';
   const relationAnswer = '.RelationsPoint-innerRelatedAnswer';
@@ -694,7 +703,10 @@ export async function meshDom(method, args) {
             }
             applied++;
           }
-          await settlePlacement();
+          // Desktop timeline drops animate after the visible label has moved.
+          // Preserve a full paint/commit interval before the single save click.
+          if (timelineRoot) await wait(1000);
+          else await settlePlacement();
         } finally {
           if (timelineRoot && currentQuestion()) {
             timelineRoot.style.zoom = originalZoom;
