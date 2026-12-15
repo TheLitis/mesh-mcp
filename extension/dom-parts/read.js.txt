@@ -1,0 +1,105 @@
+  if (method === 'read') {
+    const extra = matching || ordering || fill || timeline ? ',div,span,p,li,td,img,svg,[draggable]' :
+      table ? ',td,td div,td span,[role=cell]' : '';
+    const candidates = document.querySelectorAll(selector + extra + catalogueFilters + (dropdownGaps ? ',' + markerSelector : ''));
+    let entries = Array.from(candidates).flatMap(element => {
+      if (!targetVisible(element)) return [];
+      const data = describe(element);
+      return data && (element.matches(selector + catalogueFilters) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
+    });
+    if (fill || timeline) {
+      const placeholders = entries.filter(entry => entry.data.placeholder || entry.data.dropTarget);
+      entries = entries.filter(entry => !(entry.data.placeholder || entry.data.dropTarget) || !placeholders.some(other =>
+        other !== entry && entry.element.contains(other.element)));
+    }
+    globalThis.meshMcpSnapshot = { url: location.href, id: args.snapshotId, entries, inputRevision: inputRevision() };
+    if (args.reader) {
+      const recent = globalThis.meshMcpReaders ??= new Map();
+      recent.delete(args.reader);
+      recent.set(args.reader, globalThis.meshMcpSnapshot);
+      if (recent.size > 8) recent.delete(recent.keys().next().value);
+    }
+    let crop;
+    if (args.includeGeometry && window === top && location.pathname.startsWith('/exam/')) {
+      // Only a positively identified question may be captured. Never fall back
+      // to the full tab if the heading or the submit boundary is off screen.
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        if (!/^ЗАДАНИЕ\s+\d+$/iu.test(normalize(node.parentElement?.innerText))) continue;
+        const heading = node.parentElement.getBoundingClientRect();
+        const submit = entries.find(e => /^(?:Ответить|Изменить ответ)$/u.test(e.data.label));
+        const bottom = submit?.element.getBoundingClientRect().top;
+        if (heading.width && heading.top >= 0 && bottom > heading.bottom && bottom <= innerHeight) {
+          const header = [...document.querySelectorAll('header,[role=banner]')].some(el => {
+            const box = el.getBoundingClientRect();
+            return box.height && box.bottom > heading.top && box.top < bottom;
+          });
+          if (!header) crop = { top: Math.ceil(heading.top), bottom: Math.floor(bottom), height: innerHeight };
+          break;
+        }
+      }
+    }
+    const body = taskText;
+    const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
+    const score = /(?:балл|результат|оценка|правильн).{0,55}\d|\d.{0,30}(?:балл|правильн)/iu;
+    const scoreCandidates = lines.flatMap((line, index) => {
+      const next = lines[index + 1] ?? '';
+      const after = lines[index + 2] ?? '';
+      if (/^\d+$/.test(line) && /^\/\d+$/.test(next) && /^балл/iu.test(after)) {
+        return [line + next + ' ' + after];
+      }
+      if (score.test(line)) return [line];
+      if (score.test(line + ' ' + next)) return [line + ' ' + next];
+      return [];
+    }).slice(0, 30);
+    const illustrations = Array.from(document.querySelectorAll('img[alt], math, svg[role=img], [role=math]'))
+      .filter(visible).map(element => normalize(element.getAttribute('aria-label') ||
+        element.getAttribute('alt') || element.textContent))
+      .filter(label => label && !label.startsWith('data:')).slice(0, 70);
+    const images = [];
+    if (args.includeImages) {
+      for (const media of document.querySelectorAll('img,canvas,svg')) {
+        if (!painted(media) || (displayModal && !displayModal.contains(media)) || images.length >= 5) continue;
+        const { width, height } = media.getBoundingClientRect();
+        if (width < 32 || height < 25 || width * height > 900000) continue;
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          let raster = media;
+          if (media instanceof SVGSVGElement) {
+            const svg = media.cloneNode(true);
+            svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            svg.setAttribute('width', width);
+            svg.setAttribute('height', height);
+            raster = new Image();
+            raster.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+            await raster.decode();
+          }
+          canvas.getContext('2d').drawImage(raster, 0, 0, width, height);
+          const png = canvas.toDataURL('image/png').split(',')[1];
+          if (png?.length < 500000) images.push(png);
+        } catch { /* Chrome restricts extraction of cross-origin images. */ }
+      }
+    }
+    return {
+      url: location.origin + location.pathname,
+      accessibility: [body.slice(0, 36000), ...illustrations,
+        ...(args.includeImages ? mediaUrls(document) : [])].join('\n').slice(0, 38000),
+      scoreCandidates, images, truncated: body.length > 36000,
+      mediaHint: Array.from(document.querySelectorAll('img,canvas,svg[role=img],audio,video')).some(element => {
+        if (!painted(element) || element.closest('nav,header,footer')) return false;
+        if (element.matches('audio,video')) return true;
+        const { width, height } = element.getBoundingClientRect();
+        return width >= 32 && height >= 24;
+      }),
+      ...(args.includeGeometry && { crop, viewport: { width: innerWidth, height: innerHeight } }),
+      ...(args.includeImages && { mediaUrls: mediaUrls(document),
+        viewport: { width: window.innerWidth, height: window.innerHeight } }),
+      controls: entries.map(({ data: { href, opensTab, ...data } }) => ({
+        ...(href && /^https:\/\/(?:school\.mos\.ru\/diary\/homeworks\/homeworks\/\d+_normal|uchebnik\.mos\.ru\/material\/[a-f\d-]{36})(?:[?#]|$)/i.test(href) &&
+          { url: href.split(/[?#]/)[0] }),
+        ...data, options: data.options?.map(({ label, selected }) => ({ label, selected })),
+      })),
+    };
+  }

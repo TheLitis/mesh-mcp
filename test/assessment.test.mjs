@@ -123,8 +123,17 @@ test('восстанавливает поля после перерисовки 
         area.replaceChildren(...Array.from(area.children, child => child.cloneNode(true)));
       };
     </script>` }));
-  for (const manual of [false, true]) {
+  for (const mode of ['normal', 'manual', 'redirect']) {
+    const manual = mode === 'manual';
     await page.goto('https://uchebnik.mos.ru/exam/challenge/1' + (manual ? '?manual' : ''));
+    if (mode === 'redirect') {
+      await page.evaluate(() => {
+        document.querySelector('#save').onclick = () => {
+          history.replaceState(null, '', '/exam/challenge/2');
+          document.querySelector('#heading').textContent = 'ЗАДАНИЕ 2';
+        };
+      });
+    }
     await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
     const pending = page.evaluate(async () => {
       const snapshotId = 'gaps';
@@ -138,7 +147,7 @@ test('восстанавливает поля после перерисовки 
       await page.locator('#next').click();
     }
     const result = await pending;
-    assert.equal(result.saved, !manual, JSON.stringify(result));
+    assert.equal(result.saved, mode === 'normal', JSON.stringify(result));
     assert.equal(result.advanced, false);
     if (manual) assert.match(result.reason, /Вы начали работать/);
     assert.deepEqual(await page.locator('input').evaluateAll(nodes => nodes.map(node => node.value)), ['лето', 'зима']);

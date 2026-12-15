@@ -107,3 +107,67 @@ test('связывает фоновые иллюстрации галереи с
   await page.evaluate(() => globalThis.fixtureMeshDom('open', { index: 0, snapshotId: 'fixture' }));
   assert.deepEqual((await read()).controls.filter(c => c.kind === 'radio').map(c => c.label), ['Шкала', 'Груз']);
 });
+
+test('проверяет метки после перерисовки и не сохраняет потерянный выбор', async t => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://uchebnik.mos.ru/**', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8', body: `
+      <h1>ЗАДАНИЕ 1</h1><p>Выберите вариант в выпадающем списке на изображении</p>
+      <div class="PlayerPage-testBody" style="position:relative">
+        <img style="display:block;width:200px;height:100px">
+      </div>
+      <button onclick="this.textContent='Изменить ответ'">Ответить</button>`,
+  }));
+  for (const mode of ['normal', 'loss', 'duplicate', 'missing', 'ambiguous', 'preopened']) {
+    await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+    await page.addScriptTag({ content: 'globalThis.fixtureMeshDom = ' + meshDom.toString() });
+    const result = await page.evaluate(async mode => {
+      const area = document.querySelector('.PlayerPage-testBody');
+      const values = [];
+      let opens = 0;
+      function render() {
+        area.querySelectorAll('div').forEach(node => node.remove());
+        for (const index of [0, 1]) {
+          const point = document.createElement('div');
+          point.style.cssText = 'position:absolute;cursor:pointer;left:' + (index * 100 + 10) +
+            'px;top:10px;width:20px;height:20px';
+          point.innerHTML = '<svg></svg>';
+          point.onclick = () => {
+            opens++;
+            const menu = document.body.appendChild(document.createElement('aside'));
+            menu.onkeydown = event => { if (event.key === 'Escape') menu.remove(); };
+            for (const text of mode === 'ambiguous' ? ['А', 'А'] : ['А', 'Б']) {
+              const row = menu.appendChild(document.createElement('div'));
+              row.innerHTML = '<span><input type="radio"></span>' + text;
+              const option = row.querySelector('input');
+              option.checked = values[index] === text;
+              option.onclick = () => {
+                if (mode === 'loss' && index) values[0] = '';
+                values[index] = text;
+                menu.remove();
+                render();
+              };
+            }
+          };
+          area.appendChild(point);
+        }
+      }
+      render();
+      if (mode === 'preopened') area.lastElementChild.click();
+      const snapshotId = crypto.randomUUID();
+      await globalThis.fixtureMeshDom('read', { snapshotId });
+      const outcome = await globalThis.fixtureMeshDom('answerQuestion', { snapshotId, answers: [
+        { index: 0, value: 'А' }, { index: mode === 'duplicate' ? 0 : 1, value: mode === 'missing' ? 'В' : 'Б' },
+      ] });
+      return { outcome, values, opens, save: document.querySelector('button').innerText };
+    }, mode);
+    const success = mode === 'normal' || mode === 'preopened';
+    assert.equal(result.outcome.saved, success, JSON.stringify(result));
+    assert.equal(result.save, success ? 'Изменить ответ' : 'Ответить');
+    if (success) assert.deepEqual(result.values, ['А', 'Б']);
+    if (mode === 'duplicate') assert.equal(result.opens, 0);
+    if (mode === 'ambiguous') assert.equal(result.values.length, 0);
+  }
+});

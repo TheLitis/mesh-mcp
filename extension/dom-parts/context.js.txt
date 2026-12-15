@@ -1,0 +1,60 @@
+  const normalize = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  const laidOut = element => {
+    const style = getComputedStyle(element);
+    return element.getClientRects().length > 0 && style.visibility === 'visible' &&
+      !element.closest('[inert]');
+  };
+  const painted = element => laidOut(element) && Number(getComputedStyle(element).opacity) > 0;
+  const visible = element => laidOut(element) && !element.closest('[aria-hidden=true]');
+  const selector = 'a[href],button,summary,input,textarea,select,label:has(input),[role=button],' +
+    '[role=tab],[role=link],[role=checkbox],[role=radio],[role=option],[role=combobox],[aria-haspopup=listbox],' +
+    '[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],' +
+    '[tabindex]:not([tabindex="-1"])';
+  const submission = /^(?:завершить(?: (?:досрочно|тест(?:ирование)?|попытку|прохождение))?|закончить(?: (?:тест(?:ирование)?|попытку|прохождение))?|отправить(?: (?:тест|ответы|результат))?|сдать(?: тест)?|подтвердить|да(?:,? завершить)?)$/iu;
+  const choices = ['checkbox', 'radio', 'option'];
+  const site = /^https:\/\/(?:[a-z\d-]+\.)*(?:school|dnevnik|uchebnik|journal|mesh)\.mos\.ru\//i;
+  if (!site.test(location.href)) throw new Error('Вкладка находится за пределами МЭШ.');
+  if (!globalThis.meshMcpInput) {
+    const input = { revision: 0 };
+    globalThis.meshMcpInput = input;
+    const onUserInput = event => {
+      if (event.isTrusted) input.revision++;
+    };
+    // A scripted click on a native checkbox also emits a trusted input event.
+    for (const event of ['pointerdown', 'keydown', 'wheel']) {
+      document.addEventListener(event, onUserInput, { capture: true, passive: true });
+    }
+  }
+  const inputRevision = () => globalThis.meshMcpInput.revision;
+  const interrupted = 'Вы начали работать во вкладке МЭШ. Обновите снимок перед продолжением.';
+  const taskText = document.body?.innerText ?? '';
+  const matching = /Установите соответствие|Сопоставьте|Распределите по группам|Распределение элементов по группам|Один к одному/iu.test(taskText);
+  const timeline = /(?:^|\n)(?:Лента времени|Расположите события на ленте времени|Распределите события по времени|Расстановка дат на временной ленте)/iu.test(taskText);
+  const ordering = /Распределите объекты по порядку|Упорядочивание элементов|Расставьте этапы/iu.test(taskText);
+  const fill = /Заполните пропуски подходящими|Подстановка (?:слов|элементов)/iu.test(taskText);
+  const table = /Заполните пустые ячейки таблицы|Заполнение таблицы/iu.test(taskText);
+  const dropdownGaps = /(?:^|\n)(?:Выпадающий список|Выберите.*в выпадающ.+списк)/iu.test(taskText);
+  const catalogueFilters = location.pathname === '/catalogue' ?
+    ',[class*="_dropdownLabel_"]' : '';
+  const handles = '[draggable=true],[data-rbd-draggable-id],[data-rbd-droppable-id],' +
+    '[data-rfd-draggable-id],[data-rfd-droppable-id]';
+  const displayModal = document.querySelector('[aria-modal=true],dialog:modal');
+  const settleEvent = () => scheduler.postTask(() => {}, { priority: 'user-visible' });
+  // Chrome coalesces timers in background documents. Keep the same minimum
+  // animation interval while measuring it in the extension's worker.
+  const wait = async ms => {
+    if (document.hidden && globalThis.chrome?.runtime?.id) {
+      try {
+        if (await chrome.runtime.sendMessage({ dragDelay: ms }) === true) return;
+      } catch { /* An extension reload may invalidate this context. */ }
+    }
+    await new Promise(resolve => setTimeout(resolve, ms));
+  };
+  const relationPoint = '.RelationsPoint-inner';
+  const relationGroup = '.RelationsPoint-innerRelatedGroup';
+  const relationAnswer = '.RelationsPoint-innerRelatedAnswer';
+  const relationOver = '.RelationsPoint-innerDraggingOver';
+  const center = element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };

@@ -1,0 +1,145 @@
+  const entry = snapshot?.entries[args.index];
+  if (!entry || snapshot.id !== args.snapshotId || snapshot.url !== location.href ||
+      !entry.element.isConnected || !targetVisible(entry.element)) {
+    throw new Error('Снимок устарел. Прочитайте текущий экран.');
+  }
+  if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
+  const { element, data } = entry;
+  const current = describe(element);
+  if (!current || current.disabled || current.kind !== data.kind || current.label !== data.label ||
+      current.href !== data.href) throw new Error('Элемент изменился или недоступен.');
+  if (current.href && !site.test(current.href)) throw new Error('Ссылка находится за пределами МЭШ.');
+  globalThis.meshMcpSnapshot = undefined;
+
+  if (method === 'markLaunch') {
+    const launchLabel = args.library ? 'Запустить' : 'Перейти';
+    if (current.kind !== 'button' || current.label !== launchLabel) throw new Error('Выберите кнопку «' + launchLabel + '».');
+    element.setAttribute('data-mesh-launch', args.marker);
+    return {};
+  }
+
+  if (method === 'answer') {
+    if (args.pairIndex !== undefined) {
+      const peer = snapshot.entries[args.pairIndex];
+      if (!current.matching || !peer?.element.isConnected || !targetVisible(peer.element) ||
+          !describe(peer.element)?.matching) throw new Error('Пара элементов изменилась.');
+      const target = peer.element;
+      if (element.draggable) {
+        const dataTransfer = new DataTransfer();
+        const send = (type, node) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        send('dragstart', element);
+        send('dragenter', target);
+        send('dragover', target);
+        send('drop', target);
+        send('dragend', element);
+      } else if (ordering || timeline || fill || current.width <= 32 && describe(target).width <= 32) {
+        const from = center(element);
+        const to = center(target);
+        const relationCard = target.matches(relationPoint) && target.closest('[data-relations-item]');
+        const timelineSlot = timeline && target.matches('.PlayerTimelineDesktop-droppableBox');
+        const card = relationCard || (timelineSlot && target);
+        const over = () => relationCard ? Boolean(relationCard.querySelector(relationOver)) :
+          timelineSlot && target.classList.contains('PlayerTimelineDesktop-isDraggingOver');
+        if (relationCard) {
+          const rect = card.getBoundingClientRect();
+          to.x = Math.min(rect.right - 10, Math.max(rect.left + 10, to.x));
+        }
+        const send = (phase, node, { x, y }, buttons) => {
+          const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons };
+          node.dispatchEvent(new PointerEvent('pointer' + phase, {
+            ...init, pointerType: 'mouse', pointerId: 1, isPrimary: true,
+          }));
+          node.dispatchEvent(new MouseEvent('mouse' + phase, init));
+        };
+        send('down', element, from, 1);
+        await settleEvent();
+        const dragSteps = timelineSlot ? [0, 1] : [0.15, 0.5, 0.85, 1];
+        for (const fraction of dragSteps) {
+          if (snapshot.inputRevision !== inputRevision()) {
+            send('cancel', element, from, 0);
+            throw new Error(interrupted);
+          }
+          const point = timelineSlot
+            ? fraction === 0 ? { x: from.x + 12, y: from.y } : center(target)
+            : { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
+          const node = document.elementFromPoint(point.x, point.y) || (fraction === 1 ? target : document.body);
+          // Other matching controls may receive their pointer events on the handle itself.
+          if (!card && fraction === 1) send('move', target, point, 1);
+          else send('move', node, point, 1);
+          await settleEvent();
+        }
+        if (card) {
+          const deadline = performance.now() + 450;
+          while (snapshot.inputRevision === inputRevision() && !over() && performance.now() < deadline) {
+            await wait(45);
+            if (snapshot.inputRevision !== inputRevision()) break;
+            const point = timelineSlot ? center(target) : to;
+            send('move', document.elementFromPoint(point.x, point.y) || card, point, 1);
+          }
+          if (!over()) {
+            send('cancel', card, to, 0);
+            return {};
+          }
+        }
+        if (snapshot.inputRevision !== inputRevision()) {
+          send('cancel', element, from, 0);
+          throw new Error(interrupted);
+        }
+        send('up', target, timelineSlot ? center(target) : to, 0);
+      } else {
+        const click = node => {
+          if (typeof node.click === 'function') node.click();
+          else node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        };
+        click(element);
+        if (target.isConnected) click(target);
+      }
+      return {};
+    }
+    if (typeof args.value === 'string') {
+      if (current.options) {
+        const matches = current.options.filter(option => option.label === args.value);
+        if (matches.length !== 1) throw new Error('Выберите однозначный доступный вариант из списка.');
+        element.selectedIndex = matches[0].index;
+      } else {
+        if (!current.editable) throw new Error('Выберите редактируемое поле.');
+        if (table) element.focus({ preventScroll: true });
+        const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype
+          : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : undefined;
+        if (prototype) Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, args.value);
+        else element.innerText = args.value;
+      }
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+      if (table && current.editable) element.blur();
+      return {};
+    }
+    if (current.kind === 'checkbox' && typeof args.value === 'boolean') {
+      if (current.selected !== args.value) element.click();
+      return {};
+    }
+    if (args.value !== undefined || current.editable || current.options || current.href ||
+        submission.test(current.label)) throw new Error('Выберите видимый вариант или передайте текст для поля.');
+    if (!current.selected) element.click();
+    if (dropdownGaps && choices.includes(current.kind) && displayModal?.contains(element)) {
+      await settleEvent();
+      if (displayModal.isConnected && visible(displayModal)) {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        await settleEvent();
+      }
+    }
+    return {};
+  }
+
+  if (!['open', 'finish'].includes(method) || current.editable || current.options ||
+      choices.includes(current.kind) || (method === 'finish') !== submission.test(current.label)) {
+    throw new Error('Выберите инструмент, который соответствует действию.');
+  }
+  if (current.opensTab) return { url: current.href };
+  if (current.kind === 'combobox') {
+    openCombo(element);
+    return {};
+  }
+  element.click();
+  await settleEvent();
+  return {};

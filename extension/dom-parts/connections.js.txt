@@ -1,0 +1,50 @@
+    const closeTo = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 24;
+    function connector(index) {
+      const entry = snapshot.entries[index];
+      if (entry.element.isConnected && targetVisible(entry.element)) return entry.element;
+      const { x, y, width, height } = entry.data;
+      const point = { x: x + width / 2, y: y + height / 2 };
+      const candidates = Array.from(document.getElementsByTagName(entry.element.localName)).filter(element => {
+        if (element.getAttribute('class') !== entry.element.getAttribute('class') || !targetVisible(element)) return false;
+        const current = center(element);
+        return Math.hypot(current.x - point.x, current.y - point.y) <= 4 &&
+          isConnector({ data: describe(element) ?? {} });
+      });
+      if (candidates.length !== 1) throw new Error('Соединитель изменился. Прочитайте текущий вопрос.');
+      entry.element = candidates[0];
+      return entry.element;
+    }
+    function connectionExists({ index, pairIndex }) {
+      const source = connector(index);
+      const target = connector(pairIndex);
+      if (source.matches(relationPoint) && target.matches(relationPoint)) {
+        const [group, child] = target.matches(relationGroup) ? [target, source] : [source, target];
+        if (!group.matches(relationGroup) || !child.matches(relationAnswer)) return false;
+        // The player draws links on a canvas and assigns each linked child its parent's color.
+        const color = getComputedStyle(group).backgroundColor;
+        return color === getComputedStyle(child).borderTopColor &&
+          !Array.from(document.querySelectorAll(relationGroup)).some(other =>
+            other !== group && painted(other) && getComputedStyle(other).backgroundColor === color);
+      }
+      const start = center(source);
+      const end = center(target);
+      return Array.from(document.querySelectorAll('svg path,svg line,svg polyline')).some(line => {
+        const matrix = line.getScreenCTM();
+        if (!matrix || !painted(line)) return false;
+        const length = line.getTotalLength();
+        if (length < 16) return false;
+        const first = line.getPointAtLength(0).matrixTransform(matrix);
+        const last = line.getPointAtLength(length).matrixTransform(matrix);
+        return (closeTo(first, start) && closeTo(last, end)) ||
+          (closeTo(first, end) && closeTo(last, start));
+      });
+    }
+    async function waitForConnection(answer) {
+      const deadline = performance.now() + 450;
+      while (snapshot.inputRevision === inputRevision() && heading() === original && location.href === snapshot.url) {
+        if (connectionExists(answer)) return true;
+        if (performance.now() >= deadline) break;
+        await wait(45);
+      }
+      return false;
+    }

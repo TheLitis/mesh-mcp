@@ -1,0 +1,101 @@
+    // Let the player release its post-drag click guard before saving once.
+    // Use the page's timer queue here: a worker delay can finish before the
+    // player's throttled cleanup callbacks run in a background tab.
+    if (verifyPlacement) await new Promise(resolve => setTimeout(resolve, 180));
+    for (const answer of verifyPlacement ? [] : args.answers) {
+      if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+      if (heading() !== original || location.href !== snapshot.url) {
+        return finish(applied, false, false, 'Вопрос изменился. Проверьте уже выполненные действия.');
+      }
+      try {
+        if (points.has(answer.index)) {
+          await checkPoint(answer, true);
+        } else if (hasConnectors(answer)) {
+          let confirmed = connectionExists(answer);
+          for (let attempt = 0; !confirmed && attempt < 2; attempt++) {
+            if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+            if (heading() !== original || location.href !== snapshot.url) break;
+            await apply(answer);
+            confirmed = await waitForConnection(answer);
+          }
+          if (!confirmed) return finish(applied, false, false, snapshot.inputRevision !== inputRevision()
+            ? interrupted : 'МЭШ не отобразила связь. Ответ не сохранён.');
+          verified.push(answer);
+        } else if (tableCells.has(answer.index)) {
+          await selectTableValue(answer);
+        } else {
+          const entry = snapshot.entries[answer.index];
+          if (isField(entry) && !entry.element.isConnected && !rebindFields()) {
+            return finish(applied, false, false, 'Состав полей изменился. Прочитайте текущий вопрос.');
+          }
+          await apply(answer);
+        }
+      } catch (error) {
+        return finish(applied, false, false, error.message);
+      }
+      applied++;
+      await settleEvent();
+      if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+      if (!points.size && answer.pairIndex === undefined && !confirmed(answer)) {
+        return finish(applied - 1, false, false, 'МЭШ не подтвердила значение ответа №' + applied + '.');
+      }
+    }
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+    if (heading() !== original || location.href !== snapshot.url) {
+      return finish(applied, false, false, 'Вопрос изменился до сохранения.');
+    }
+    try {
+      // Reopen every marker. A later selection can clear an earlier one.
+      if (points.size) for (const answer of ordinary) await checkPoint(answer, false);
+      if (!currentQuestion()) return finish(applied, false, false, 'Вопрос изменился до сохранения.');
+      const changed = points.size ? -1 : ordinary.findIndex(answer => !confirmed(answer));
+      if (changed !== -1) return finish(applied, false, false, 'Ответ №' + (changed + 1) + ' изменился до сохранения.');
+      if (verifyPlacement && !verifyPlacement()) {
+        return finish(applied, false, false, 'МЭШ изменила размещение до сохранения.');
+      }
+      if (!verified.every(connectionExists)) {
+        return finish(applied, false, false, 'Одна из связей исчезла до сохранения. Ответ не сохранён.');
+      }
+    } catch (error) {
+      return finish(applied, false, false, error.message);
+    }
+    const confirmSave = save => new Promise(resolve => {
+      const check = () => {
+        if (snapshot.inputRevision !== inputRevision()) return complete(false);
+        const title = heading();
+        if (location.href !== snapshot.url) return complete(false);
+        if (title && !dirty() && (title !== original || button('Изменить ответ'))) complete(true);
+      };
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(() => complete(false), 3500);
+      function complete(value) {
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(value);
+      }
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      save.click();
+      check();
+    });
+    const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
+    const save = saveButton();
+    if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
+    const saved = await confirmSave(save);
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+    if (!saved) return finish(applied, false, false, 'МЭШ пока не подтвердила сохранение.');
+    if (heading() !== original) return finish(applied, true, true);
+    const next = args.advance && button('Далее');
+    if (next) {
+      next.click();
+      await new Promise(resolve => {
+        const check = () => { if (heading() && heading() !== original) complete(); };
+        const observer = new MutationObserver(check);
+        const timer = setTimeout(complete, 900);
+        function complete() { clearTimeout(timer); observer.disconnect(); resolve(); }
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      });
+    }
+    if (snapshot.inputRevision !== inputRevision()) return finish(applied, true, false, interrupted);
+    return finish(applied, true, Boolean(heading() && heading() !== original));
+  }

@@ -1,0 +1,46 @@
+    const apply = answer => {
+      globalThis.meshMcpSnapshot = snapshot;
+      return meshDom('answer', { ...answer, snapshotId: args.snapshotId });
+    };
+    const currentQuestion = () => heading() === original && location.href === snapshot.url &&
+      snapshot.inputRevision === inputRevision();
+    const waitForChange = (condition, timeout = 900) => new Promise(resolve => {
+      const check = () => {
+        if (!currentQuestion() || condition()) complete(currentQuestion());
+      };
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(() => complete(currentQuestion() && condition()), timeout);
+      function complete(result) {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(result);
+      }
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      check();
+    });
+    const selectTableValue = async answer => {
+      if (confirmed(answer)) return;
+      const cell = tableCells.get(answer.index).resolve();
+      const entry = snapshot.entries[answer.index];
+      const trigger = cell?.contains(entry.element) ? entry.element : cell;
+      const live = trigger && describe(trigger);
+      if (!live || live.kind !== 'combobox' || live.disabled || live.href || live.label !== entry.data.label) {
+        throw new Error('Ячейка изменилась. Обновите снимок таблицы.');
+      }
+      const choices = () => Array.from(document.querySelectorAll(choiceSelector)).filter(targetVisible);
+      const previous = new Map(choices().map(option => [option, optionText(option)]));
+      const matches = () => choices().filter(option => {
+        const text = optionText(option);
+        return text === normalize(answer.value) && previous.get(option) !== text &&
+          !option.matches(':disabled,[aria-disabled=true]') && !option.closest('a[href]');
+      });
+      openCombo(trigger);
+      await settleEvent();
+      if (!await waitForChange(() => matches().length > 0) || !currentQuestion()) {
+        throw new Error('МЭШ не показала указанный вариант в списке ячейки.');
+      }
+      const options = matches();
+      if (options.length !== 1) throw new Error('Вариант в списке ячейки неоднозначен.');
+      options[0].click();
+      if (!await waitForChange(() => confirmed(answer))) throw new Error('МЭШ не подтвердила выбор в ячейке.');
+    };

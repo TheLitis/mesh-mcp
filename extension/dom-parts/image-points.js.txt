@@ -1,0 +1,50 @@
+    // The player renders a floating, unlabelled radio group outside the image.
+    // Bind only to a newly opened menu. A checked radio is authoritative even
+    // when the marker itself has no text or has been replaced by React.
+    async function checkPoint(answer, applyValue) {
+      const resolve = points.get(answer.index);
+      const wanted = normalize(answer.value);
+      const options = () => Array.from(document.querySelectorAll(choiceSelector))
+        .filter(node => targetVisible(node) && !node.closest('a[href]'));
+      const ensure = () => {
+        if (!currentQuestion()) throw new Error('Вопрос изменился до сохранения.');
+        const trigger = resolve();
+        if (!trigger) throw new Error('Расположение меток изменилось. Обновите снимок.');
+        return trigger;
+      };
+      const close = async (owned = true) => {
+        if (!options().length) return;
+        const trigger = ensure();
+        options()[0].dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+        }));
+        await settleEvent();
+        if (options().length && owned && trigger === ensure()) trigger.click();
+        if (!await waitForChange(() => !options().length)) {
+          throw new Error('Закройте открытый список на рисунке и повторите чтение.');
+        }
+      };
+      // Reading the available labels may have left a previous menu open.
+      // Dismiss by Escape only, as its owning marker is not known.
+      if (options().length) await close(false);
+      openCombo(ensure());
+      await settleEvent();
+      if (!await waitForChange(() => options().length > 0)) throw new Error('Список метки не открылся.');
+      const selected = node => node.checked === true || node.matches('[aria-checked=true],[aria-selected=true]');
+      const matches = () => options().filter(node => optionText(node) === wanted &&
+        !node.matches(':disabled,[aria-disabled=true],[aria-readonly=true]'));
+      try {
+        ensure();
+        const choices = matches();
+        if (choices.length !== 1) throw new Error('Не найден единственный подходящий вариант для метки.');
+        if (selected(choices[0])) return;
+        if (!applyValue) throw new Error('Выбор на рисунке изменился до сохранения.');
+        choices[0].click();
+        await settleEvent();
+        if (!await waitForChange(() => !options().length || matches().some(selected))) {
+          throw new Error('МЭШ не подтвердила выбор на рисунке.');
+        }
+      } finally {
+        if (currentQuestion()) await close();
+      }
+    }

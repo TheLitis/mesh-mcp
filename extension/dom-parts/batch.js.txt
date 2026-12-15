@@ -1,0 +1,121 @@
+  if (method === 'answerQuestion') {
+    if (!snapshot || snapshot.id !== args.snapshotId || snapshot.url !== location.href) {
+      throw new Error('Снимок устарел. Прочитайте текущий экран.');
+    }
+    if (snapshot.inputRevision !== inputRevision()) throw new Error(interrupted);
+    const heading = () => document.body?.innerText.match(/^ЗАДАНИЕ\s+\d+\s*$/imu)?.[0].trim();
+    const dirty = () => /^Вы не сохранили ответ\s*$/imu.test(document.body?.innerText ?? '');
+    const original = heading();
+    if (!original) throw new Error('Откройте вопрос теста.');
+    const button = label => Array.from(document.querySelectorAll('button,[role=button]'))
+      .find(node => visible(node) && !node.matches(':disabled,[aria-disabled=true]') &&
+        normalize(node.getAttribute('aria-label') || node.innerText) === label);
+    const finish = (applied, saved, advanced = false, reason) => {
+      globalThis.meshMcpSnapshot = undefined;
+      return { applied, saved, advanced, ...(reason && { reason }) };
+    };
+    const isConnector = entry => entry?.data.matching && entry.data.label === 'Элемент соответствия' &&
+      entry.data.width <= 32 && entry.data.height <= 32;
+    const hasConnectors = answer => matching && isConnector(snapshot.entries[answer.index]) &&
+      isConnector(snapshot.entries[answer.pairIndex]);
+    // Validate the entire batch before touching the page. A navigational button
+    // can share the same snapshot with the answer controls.
+    const ordinary = [];
+    const points = new Map();
+    const tableCells = new Map();
+    const cellSelector = 'td,[role=cell]';
+    const cells = () => Array.from(document.querySelectorAll(cellSelector)).filter(targetVisible);
+    for (const [position, answer] of args.answers.entries()) {
+      const { index, pairIndex, value } = answer;
+      const source = snapshot.entries[index];
+      const data = source?.data;
+      const valid = data && !data.disabled && !data.href && source.element.isConnected && targetVisible(source.element);
+      let accepted = false;
+      if (valid && pairIndex !== undefined) {
+        const peer = snapshot.entries[pairIndex];
+        accepted = value === undefined && index !== pairIndex && data.matching && peer?.data.matching &&
+          !peer.data.disabled && peer.element.isConnected && targetVisible(peer.element) &&
+          (fill || timeline || hasConnectors(answer));
+      } else if (valid) {
+        if (typeof value === 'string') {
+          if (data.imagePoint && data.kind === 'combobox' && normalize(value)) {
+            if (!points.has(index)) {
+              const { x, y } = data.imagePoint;
+              const img = source.element.parentElement.querySelector(':scope > img');
+              const src = img?.currentSrc;
+              const resolve = () => {
+                const found = Array.from(document.querySelectorAll(markerSelector)).filter(node => {
+                  if (!targetVisible(node) || node.matches('[aria-disabled=true]')) return false;
+                  const p = imagePoint(node);
+                  return p?.x === x && p.y === y &&
+                    node.parentElement.querySelector(':scope > img')?.currentSrc === src;
+                });
+                if (found.length === 1) return found[0];
+              };
+              points.set(index, resolve);
+              accepted = resolve() === source.element;
+            }
+          } else if (table && data.kind === 'combobox' && !data.editable && normalize(value)) {
+            const cell = source.element.closest(cellSelector);
+            const position = cells().indexOf(cell);
+            if (position >= 0 && !Array.from(tableCells.values()).some(c => c.position === position)) {
+              const row = normalize(cell.parentElement.firstElementChild?.innerText);
+              const resolve = () => {
+                const current = cells()[position];
+                if (current && normalize(current.parentElement.firstElementChild?.innerText) === row) return current;
+              };
+              tableCells.set(index, { position, resolve });
+              accepted = true;
+            }
+          } else {
+            accepted = data.editable || data.options?.filter(option => option.label === value).length === 1;
+          }
+        } else {
+          accepted = value === undefined ? choices.includes(data.kind) :
+            typeof value === 'boolean' && data.kind === 'checkbox';
+        }
+        ordinary.push(answer);
+      }
+      if (!accepted) return finish(0, false, false, 'Недопустимый элемент или значение в ответе №' + (position + 1) + '.');
+    }
+    if (points.size && points.size !== args.answers.length) {
+      return finish(0, false, false, 'Передайте метки рисунка отдельно от других ответов.');
+    }
+    if (ordinary.length && ordinary.length !== args.answers.length) {
+      return finish(0, false, false, 'Передайте пары отдельно от обычных ответов.');
+    }
+    // Text gaps can remount all inputs after a keystroke. Rebind only when
+    // every field still has the same role, label and position in the question.
+    const isField = entry => entry.data?.editable || entry.data?.options;
+    const sameOptions = (before, after) => before?.length === after?.length &&
+      (!before || before.every((option, i) => option.label === after[i].label && option.index === after[i].index));
+    const fields = snapshot.entries.filter(isField);
+    const rebindFields = () => {
+      const live = Array.from(document.querySelectorAll(selector)).filter(targetVisible)
+        .map(element => ({ element, data: describe(element) })).filter(isField);
+      if (live.length !== fields.length || !live.every(({ element, data }, i) =>
+        data.kind === fields[i].data.kind && data.label === fields[i].data.label &&
+        data.disabled === fields[i].data.disabled && sameOptions(fields[i].data.options, data.options) &&
+        (!fields[i].element.isConnected || fields[i].element === element))) return false;
+      fields.forEach((field, i) => { field.element = live[i].element; });
+      return true;
+    };
+    const confirmed = ({ index, value }) => {
+      const entry = snapshot.entries[index];
+      if (tableCells.has(index)) {
+        const cell = tableCells.get(index).resolve();
+        return Boolean(cell && normalize(cell.innerText) === normalize(value));
+      }
+      if (!entry.element.isConnected && (!isField(entry) || !rebindFields())) return false;
+      const { element, data } = entry;
+      if (data.options) {
+        const expected = data.options.find(option => option.label === value);
+        return element.selectedIndex === expected.index && element.options[expected.index]?.label === value;
+      }
+      if (data.editable) {
+        const actual = element.isContentEditable ? element.innerText : element.value;
+        return String(actual ?? '').replace(/\r\n?/g, '\n') === value.replace(/\r\n?/g, '\n');
+      }
+      const current = describe(element);
+      return current?.kind === data.kind && current.selected === (value ?? true);
+    };
