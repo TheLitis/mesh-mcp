@@ -41,6 +41,9 @@ test('сообщает об анонимных вариантах и недос�
   const controls = [{ kind: 'radio', label: 'Ответ без названия' }];
   assert.deepEqual(describeAssessment(choice, controls).gaps, ['unreadChoiceMedia']);
   assert.equal(describeAssessment(choice, controls, { screenshot: true }).gaps, undefined);
+  assert.deepEqual(describeAssessment(['ЗАДАНИЕ 1\nВыпадающий список на рисунке'],
+    [{ kind: 'combobox', overlappingMarker: true, disabled: true }]).gaps,
+    ['overlappingImageMarkers', 'noAnswerControls']);
   assert.deepEqual(describeAssessment(['ЗАДАНИЕ 3\nЗаполните пропуски подходящими по смыслу элементами'],
     [{ kind: 'div', label: 'Слово', matching: true }]).gaps, ['missingDropTargets']);
 });

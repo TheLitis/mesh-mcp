@@ -43,6 +43,7 @@ export function describeAssessment(texts, controls, { screenshot = false, media 
     ['combobox', 'select', 'radio', 'checkbox', 'option'].includes(control.kind) || control.matching));
   const progress = lines.find(line => /^\d+\s*\/\s*\d+\s+отвечено$/iu.test(line))?.match(/\d+/g);
   const gaps = [];
+  if (controls.some(control => control.overlappingMarker)) gaps.push('overlappingImageMarkers');
   if (format === 'unknown') gaps.push('unknownFormat');
   if (!inputs.length) gaps.push('noAnswerControls');
   if (format === 'dragGaps' && !inputs.some(control => control.matching && control.placeholder)) {

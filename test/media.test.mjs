@@ -120,6 +120,22 @@ test('связывает фоновые иллюстрации галереи с
   assert.equal(markers.controls.length, 1);
   assert.equal(markers.controls[0].kind, 'combobox');
   assert.deepEqual(markers.controls[0].imagePoint, { x: 25, y: 25 });
+  await page.evaluate(() => {
+    const first = document.querySelector('img + div');
+    first.style.left = first.style.top = '-10px';
+    const second = first.cloneNode(true);
+    first.after(second);
+  });
+  const collapsed = await read();
+  assert.equal(collapsed.controls.length, 2);
+  assert.ok(collapsed.controls.every(c => c.disabled && c.overlappingMarker));
+  await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll('img ~ div');
+    first.style.left = '40px';
+    second.style.left = '140px';
+    first.style.top = second.style.top = '15px';
+  });
+  assert.deepEqual((await read()).controls.map(c => c.imagePoint), [{ x: 25, y: 25 }, { x: 75, y: 25 }]);
   await page.evaluate(() => globalThis.fixtureMeshDom('open', { index: 0, snapshotId: 'fixture' }));
   assert.deepEqual((await read()).controls.filter(c => c.kind === 'radio').map(c => c.label), ['Шкала', 'Груз']);
 });

@@ -250,6 +250,20 @@ export async function meshDom(method, args) {
       const data = describe(element);
       return data && (element.matches(selector + catalogueFilters) || data.matching || data.kind === 'combobox') ? [{ element, data }] : [];
     });
+    // In a hidden tab the player can leave every marker at the image origin.
+    // Equal percentages on separate pictures are independent.
+    if (dropdownGaps) {
+      const markers = entries.filter(entry => entry.data.imagePoint);
+      for (const { element, data } of markers) {
+        const { x, y } = data.imagePoint;
+        if (markers.some(other => other.element !== element && other.element.parentElement === element.parentElement &&
+            other.data.imagePoint.x === x && other.data.imagePoint.y === y)) {
+          data.disabled = true;
+          data.overlappingMarker = true;
+          data.label = 'Метки совпали. Покажите вкладку теста и перечитайте вопрос.';
+        }
+      }
+    }
     if (fill || timeline) {
       const placeholders = entries.filter(entry => entry.data.placeholder || entry.data.dropTarget);
       entries = entries.filter(entry => !(entry.data.placeholder || entry.data.dropTarget) || !placeholders.some(other =>
