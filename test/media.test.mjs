@@ -90,6 +90,22 @@ test('связывает фоновые иллюстрации галереи с
   assert.deepEqual(result.media.map(m => choices.controls[m.controlIndex].kind), ['radio', 'radio']);
   assert.notEqual(result.media[0].controlIndex, result.media[1].controlIndex);
   await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetchCount = 0;
+    window.fetch = (...args) => { window.fetchCount++; return fetch(...args); };
+  });
+  const cached = await page.evaluate(collectQuestionMedia, { snapshotId: 'fixture', includePayloads: true });
+  assert.deepEqual(cached.payloads, result.payloads);
+  assert.equal(await page.evaluate(() => window.fetchCount), 0);
+  await page.evaluate(() => {
+    const replacement = document.createElement('canvas');
+    replacement.width = 42;
+    document.querySelector('.preview').style.backgroundImage = 'url(' + replacement.toDataURL() + ')';
+  });
+  const changed = await page.evaluate(collectQuestionMedia, { snapshotId: 'fixture', includePayloads: true });
+  assert.equal(await page.evaluate(() => window.fetchCount), 1);
+  assert.notDeepEqual(changed.payloads[0], cached.payloads[0]);
+  await page.evaluate(() => {
     document.querySelector('main').innerHTML = `
       <p>Выберите вариант в выпадающем списке на изображении</p>
       <div class="PlayerPage-testBody" style="position:relative">

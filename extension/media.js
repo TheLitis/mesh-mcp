@@ -28,6 +28,20 @@ export async function collectQuestionMedia({ includePayloads = false, snapshotId
   const maxAudioBytes = 1_600_000;
   const maxTotalBytes = 3_000_000;
   const maxVideoSampleSeconds = 25;
+  // Keep the decoded PNG only while its original DOM node and source survive.
+  // A canvas or inline SVG can change without changing its identity.
+  const cache = globalThis.meshMcpImageCache ??= new WeakMap();
+  async function cachedImage(node, source, rect) {
+    if (!source || node.matches('svg,canvas,video')) return imagePayload(node, source, rect);
+    const key = [location.href, heading, source, node.naturalWidth, node.naturalHeight].join('\n');
+    const entry = cache.get(node);
+    if (entry?.key === key && performance.now() < entry.expires) return entry.blob;
+    const blob = await imagePayload(node, source, rect);
+    if (blob && node.isConnected && trustedSource(sourceFor(node)) === source) {
+      cache.set(node, { key, blob, expires: performance.now() + 30000 });
+    }
+    return blob;
+  }
   const deadline = includePayloads ? AbortSignal.timeout(5500) : undefined;
 
   async function decodeAudio(context, input) {
@@ -371,7 +385,7 @@ export async function collectQuestionMedia({ includePayloads = false, snapshotId
   const collected = await Promise.all(nodes.map(async ({ node, source, metadata }, index) => {
     try {
       if (metadata.kind === 'image') {
-        const image = await imagePayload(node, source, metadata.rect);
+        const image = await cachedImage(node, source, metadata.rect);
         return { metadata, assets: image ? [{ blob: image, role: 'image' }] : [] };
       }
       if (metadata.kind === 'audio') {

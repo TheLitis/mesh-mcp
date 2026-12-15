@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
 
+// A caller can reference the entire last set. Never omit only part of a set:
+// contentIndexes in the page metadata must continue to refer to the same order.
+export function imageRevision(payloads, requested) {
+  if (!requested || !payloads.length || payloads.some(p => p.mimeType !== 'image/png')) return {};
+  const hash = createHash('sha256');
+  for (const { base64 } of payloads) hash.update(base64).update('\n');
+  const imagesRevision = hash.digest('hex').slice(0, 24);
+  return imagesRevision === requested ? { imagesRevision, reuseImages: true } : { imagesRevision };
+}
+
 // Keep the original IDs even when hiding repetitive navigation. A full snapshot
 // remains available through mesh_read({brief:false}).
 export function compactView(view, options = {}) {

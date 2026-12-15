@@ -39,6 +39,14 @@ export class ExtensionMesh {
     let response;
     try { response = await this.#fetch('/status', { signal: AbortSignal.timeout(700) }); }
     catch { return false; }
+    if (response.status === 503) return false;
+    if (response.status === 403) {
+      const current = await readToken();
+      if (current !== this.#token) {
+        this.#token = current;
+        response = await this.#fetch('/status', { signal: AbortSignal.timeout(700) });
+      }
+    }
     if (!response.ok || (await response.json()).protocol !== 1) {
       throw new Error('Порт MCP занят другим процессом или локальный ключ изменился.');
     }
@@ -85,6 +93,7 @@ export class ExtensionMesh {
   openDiary() { return this.section('Расписание'); }
 
   section(name) { return this.#call('section', { name }); }
+  summary(options) { return this.#call('summary', options); }
 
   inspect(options) { return this.#call('read', options); }
   openLibraryMaterial(url, search) { return this.#call('openLibraryMaterial', { url, search }); }

@@ -20,7 +20,7 @@ test('рабочая вкладка привязана к документу и 
   await mkdir(extension);
   // No connection.json, autostart, or live bridge in this isolated profile.
   await cp(new URL('../extension/icons/', import.meta.url), join(extension, 'icons'), { recursive: true });
-  for (const file of ['manifest.json', 'dom.js', 'assessment.js', 'media.js', 'launch.js', 'sky.png', 'popup.html', 'popup.js', 'popup.css']) {
+  for (const file of ['manifest.json', 'dom.js', 'assessment.js', 'media.js', 'worker-helpers.js', 'diary.js', 'summary.js', 'launch.js', 'sky.png', 'popup.html', 'popup.js', 'popup.css']) {
     await copyFile(new URL('../extension/' + file, import.meta.url), join(extension, file));
   }
   const source = await readFile(new URL('../extension/worker.js', import.meta.url), 'utf8');

@@ -30,6 +30,7 @@ jobs:
       - run: npx playwright install chromium
       - run: npm run check
       - run: npm test
+      - run: npm run benchmark
   package:
     runs-on: windows-latest
     timeout-minutes: 20

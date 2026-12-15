@@ -1,7 +1,8 @@
+import { diarySummary } from './summary.js';
 import { meshDom } from './dom.js';
 import { describeAssessment, describeGrading } from './assessment.js';
 import { launchInPlace } from './launch.js';
-import { collectQuestionMedia } from './media.js';
+import { mediaFromFrame, cropQuestion, waitForPageText, setMatchingViewport, confirmationFor } from './worker-helpers.js';
 
 const endpoint = 'ws://127.0.0.1:48237/mesh';
 const reconnectAlarm = 'mesh-mcp-reconnect';
@@ -22,6 +23,7 @@ const isExam = url => /^https:\/\/(?:uchebnik|school)\.mos\.ru\/exam\/challenge\
   examMaterialUrl.test(url?.split(/[?#]/)[0] ?? '');
 const libraryUrl = /^https:\/\/uchebnik\.mos\.ru\/(?:catalogue|material\/(?:[a-f\d-]{36}|(?:atomic_object|test_specification)-\d+)|(?:my_materials\/)?material_view\/(?:test_specifications|atomic_objects)\/\d+)\/?$/i;
 const routes = {
+  Оценки: 'https://school.mos.ru/diary/marks/current-marks',
   Расписание: 'https://school.mos.ru/diary/schedules',
   Задания: 'https://school.mos.ru/diary/homeworks/homeworks',
 };
@@ -49,20 +51,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   setTimeout(() => reply(true), message.dragDelay);
   return true;
 });
-
-async function mediaFromFrame(documentId, options) {
-  let deadline;
-  try {
-    const [response] = await Promise.race([
-      chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, world: 'ISOLATED',
-        func: collectQuestionMedia, args: [options] }),
-      new Promise(resolve => { deadline = setTimeout(() => resolve([]), 6800); }),
-    ]);
-    return response?.result;
-  } finally {
-    clearTimeout(deadline);
-  }
-}
 
 async function trackedTests() {
   const { backgroundTests = {} } = await chrome.storage.session.get('backgroundTests');
@@ -227,28 +215,6 @@ async function runDom(documentId, method, args) {
   return response.result;
 }
 
-async function cropQuestion(screenshot, bounds) {
-  // The service worker's connect-src disallows fetching even a data: URL.
-  const bytes = Uint8Array.from(atob(screenshot.split(',')[1]), c => c.charCodeAt(0));
-  const blob = new Blob([bytes], { type: 'image/png' });
-  const bitmap = await createImageBitmap(blob);
-  try {
-    const top = Math.ceil(bounds.top * bitmap.height / bounds.height);
-    const height = Math.floor(bounds.bottom * bitmap.height / bounds.height) - top;
-    if (height <= 0 || top < 0 || top + height > bitmap.height) return;
-    const canvas = new OffscreenCanvas(bitmap.width, height);
-    canvas.getContext('2d').drawImage(bitmap, 0, -top);
-    const image = await canvas.convertToBlob({ type: 'image/png' });
-    if (image.size >= 3000000) return;
-    const reader = new FileReader();
-    return await new Promise((resolve, reject) => {
-      reader.onload = () => resolve(reader.result.split(',')[1]);
-      reader.onerror = reject;
-      reader.readAsDataURL(image);
-    });
-  } finally { bitmap.close(); }
-}
-
 async function read({ start = 0, limit = 100, includeImages = false, includeMedia, audioOffset = 0, query = '', includeText = true, brief = false } = {}) {
   if (!Number.isInteger(audioOffset) || audioOffset < 0 || audioOffset > 3600) throw new Error('Некорректное смещение аудио.');
   if (tabId === undefined) return section('Расписание', { start, limit, includeImages, includeMedia, audioOffset, query, includeText, brief });
@@ -284,7 +250,7 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
     if (frame.url.startsWith('https://uchebnik.mos.ru/') && (isExam(frame.url) || /\/exam\//.test(frame.url)) &&
         (includeImages || includeMedia === true || mediaHint || anonymousChoices)) {
       try {
-        const { media = [], payloads = [] } = await mediaFromFrame(frame.documentId, {
+        const { media = [], payloads = [] } = await mediaFromFrame(tabId, frame.documentId, {
           snapshotId, audioOffset, includePayloads: !mediaPayloads.length &&
             (includeImages || includeMedia === true || includeMedia !== false && anonymousChoices),
         }) ?? {};
@@ -385,23 +351,6 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
   };
 }
 
-function waitForPageText(path, pattern, timeout) {
-  const expectedPath = new RegExp(path);
-  const expectedText = new RegExp(pattern, 'imu');
-  const ready = () => !expectedPath.test(location.pathname) || expectedText.test(document.body?.innerText ?? '');
-  if (ready()) return true;
-  return new Promise(resolve => {
-    const observer = new MutationObserver(() => { if (ready()) complete(true); });
-    const timer = setTimeout(() => complete(false), timeout);
-    function complete(result) {
-      clearTimeout(timer);
-      observer.disconnect();
-      resolve(result);
-    }
-    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  });
-}
-
 async function waitForPage(path, pattern, timeout) {
   await settled(tabId);
   const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => undefined);
@@ -419,6 +368,7 @@ async function waitForPage(path, pattern, timeout) {
 }
 
 function waitForDiary(name) {
+  if (name === 'Оценки') return waitForPage(/^\/diary\/marks\//, /^По предмету$/imu, 3500);
   if (name === 'Задания') {
     return waitForPage(/^\/diary\/homeworks\/homeworks$/,
       /^(?:(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье), \d{1,2} [а-яё]+|(?:домашних )?заданий нет|нет (?:домашних )?заданий)\.?\s*$/imu,
@@ -653,6 +603,7 @@ async function act(method, args) {
       await waitForDiary('Задания');
     }
   }
+  if (args.summary && method === 'open') return;
   if (method === 'finish') {
     const ready = /^Подтвердить$/iu.test(item.label)
       ? /^Вы уверены, что хотите\s+завершить/imu
@@ -676,42 +627,6 @@ async function act(method, args) {
   if (dropdownSelection) return readAfterNavigation({ brief: true }, 4, view =>
     view.controls.some(control => control.kind === 'combobox' || control.label === 'Ответить'));
   return readAfterNavigation({ brief: method === 'answer' && isExam(tab.url), includeMedia: args.includeMedia });
-}
-
-function setMatchingViewport(compact) {
-  if (location.origin !== 'https://uchebnik.mos.ru' || !location.pathname.startsWith('/exam/challenge/')) return false;
-  const key = Symbol.for('mesh.mcp.matchingViewport');
-  if (!compact) {
-    window[key]?.();
-    return true;
-  }
-  if (window[key]) return true;
-  const original = window.matchMedia;
-  const queries = new Set();
-  let enabled = true;
-  function matchMedia(query) {
-    const result = original.call(window, query);
-    if (!/^\(min-width:\s*(?:900|1280)px\)$/.test(result.media)) return result;
-    queries.add(result);
-    return new Proxy(result, { get(target, property) {
-      if (property === 'matches' && enabled) return false;
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    } });
-  }
-  window.matchMedia = matchMedia;
-  const restore = () => {
-    clearTimeout(deadline);
-    enabled = false;
-    if (window.matchMedia === matchMedia) window.matchMedia = original;
-    delete window[key];
-    for (const query of queries) {
-      query.dispatchEvent(new MediaQueryListEvent('change', { matches: query.matches, media: query.media }));
-    }
-  };
-  const deadline = setTimeout(restore, 20000);
-  window[key] = restore;
-  return true;
 }
 
 async function answerQuestion(args) {
@@ -819,6 +734,9 @@ async function execute({ method, args }) {
     }
     return read({ brief: true, ...args });
   }
+  if (method === 'summary') return diarySummary(args, {
+    section, read, waitForPage, open: options => act('open', { ...options, summary: true }),
+  });
   if (method === 'section') return section(args.name);
   if (method === 'openLibraryMaterial') return openLibraryMaterial(args.url, args.search);
   if (method === 'answerQuestion') return answerQuestion(args);
@@ -832,18 +750,12 @@ async function connectionSettings() {
     const { storeToken } = await chrome.storage.local.get('storeToken');
     return { token: storeToken, autoConnect: Boolean(storeToken) };
   }
-  const response = await fetch(chrome.runtime.getURL('connection.json'));
+  const response = await fetch(chrome.runtime.getURL('connection.json'), { cache: 'no-store' });
   return response.json();
 }
 
 // Successful transport alone does not mean that an answer has been saved,
 // a grade is available or even that the page has finished loading.
-function confirmationFor(method, view) {
-  if (method === 'answerQuestion' && view.answerOutcome?.saved) return 'saved';
-  if (method === 'finish' && view.result?.status === 'graded') return 'graded';
-  if (['read', 'section'].includes(method) && view.status === 'ok') return 'read';
-}
-
 function connect(token) {
   showBadge('connecting');
   const current = new WebSocket(endpoint);

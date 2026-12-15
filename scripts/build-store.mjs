@@ -9,7 +9,7 @@ export async function buildStore(out) {
   await mkdir(pkg, { recursive: false });
   await mkdir(join(pkg, 'icons'));
   // An allowlist deliberately excludes the installed profile's connection.json.
-  for (const file of ['dom.js', 'worker.js', 'assessment.js', 'launch.js', 'media.js',
+  for (const file of ['dom.js', 'worker.js', 'assessment.js', 'launch.js', 'media.js', 'worker-helpers.js', 'diary.js', 'summary.js',
     'sky.png', 'horizon.png', 'popup.html', 'popup.js', 'popup.css', 'icons/icon16.png', 'icons/icon32.png',
     'icons/icon48.png', 'icons/icon128.png', 'icons/brand.png']) {
     await copyFile(join(root, 'extension', file), join(pkg, file));

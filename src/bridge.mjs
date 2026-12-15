@@ -11,7 +11,7 @@ export const bridgePort = 48237;
 
 export async function initializeExtension() {
   try {
-    await writeFile(config, JSON.stringify({ token: randomBytes(32).toString('hex') }) + '\n',
+    await writeFile(config, JSON.stringify({ token: randomBytes(32).toString('hex'), issuedAt: Date.now() }) + '\n',
       { flag: 'wx', mode: 0o600 });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
@@ -30,12 +30,25 @@ function respond(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
+export async function renewLocalKey(file, settings, now = Date.now()) {
+  if (Number.isSafeInteger(settings.issuedAt) && settings.issuedAt <= now &&
+      now - settings.issuedAt < 30 * 86400000) return settings;
+  const next = { ...settings, issuedAt: now, token: randomBytes(32).toString('hex') };
+  const temporary = new URL(file.href + '.' + randomUUID() + '.tmp');
+  try {
+    await writeFile(temporary, JSON.stringify(next) + '\n', { flag: 'wx', mode: 0o600 });
+    await rename(temporary, file);
+    return next;
+  } finally { await unlink(temporary).catch(() => {}); }
+}
+
 export async function startBridge(port = bridgePort, settingsFile = config) {
-  const token = await readToken();
+  let token = await readToken();
   const authorized = (value, expected = token) => typeof value === 'string' && typeof expected === 'string' &&
     value.length === expected.length && Buffer.byteLength(value) === expected.length &&
     timingSafeEqual(Buffer.from(value), Buffer.from(expected));
-  const settings = JSON.parse(await readFile(settingsFile, 'utf8'));
+  let settings = JSON.parse(await readFile(settingsFile, 'utf8'));
+  let starting = true;
   let paired = settings.storePair;
   let invitation;
   let pairing = false;
@@ -57,6 +70,7 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
   let pending;
   let extensionVersion;
   const server = createServer(async (request, response) => {
+    if (starting) return respond(response, 503, { error: 'Мост запускается.' });
     if (request.headers.origin || !authorized(request.headers.authorization?.replace(/^Bearer /, ''))) {
       respond(response, 403, { error: 'Доступ к локальному МЭШ mcp запрещён.' });
       return;
@@ -115,7 +129,7 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
   });
   const connections = new WebSocketServer({
     server, path: '/mesh', maxPayload: 8 * 1024 * 1024,
-    verifyClient: ({ origin }) => extensionOrigin.test(origin) &&
+    verifyClient: ({ origin }) => !starting && extensionOrigin.test(origin) &&
       (origin === 'chrome-extension://' + extensionId || origin === paired?.origin || Boolean(invited())),
   });
   connections.on('connection', (socket, request) => {
@@ -170,6 +184,18 @@ export async function startBridge(port = bridgePort, settingsFile = config) {
   connections.on('error', () => {});
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
+  // Only the process that owns the production port may replace the shared key.
+  try {
+    if (port === bridgePort && settingsFile === config) {
+      settings = await renewLocalKey(config, JSON.parse(await readFile(config, 'utf8')));
+      token = settings.token;
+      paired = settings.storePair;
+    }
+    starting = false;
+  } catch (error) {
+    server.close();
+    throw error;
+  }
   return {
     port: server.address().port,
     async close() {
