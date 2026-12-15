@@ -44,6 +44,11 @@
     if (heading() !== original || location.href !== snapshot.url) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
     }
+    // Let asynchronous field validation finish before rechecking every value.
+    if (ordinary.some(answer => isField(snapshot.entries[answer.index])) && !button('Ответить')) {
+      await waitForChange(() => Boolean(button('Ответить')));
+      if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
+    }
     try {
       // Reopen every marker. A later selection can clear an earlier one.
       if (points.size) for (const answer of ordinary) await checkPoint(answer, false);

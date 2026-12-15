@@ -53,6 +53,31 @@ test('множественный ввод запрещает изменение 
   assert.equal(await page.locator('textarea').inputValue(), 'м');
 });
 
+test('ждёт проверки двух полей и не сохраняет сброшенное значение', async t => {
+  const { page, read, invoke, submit } = await fixture(t, 'multipleInputs', 'Введите ответы в нескольких полях',
+    '<textarea aria-label="Первое"></textarea><textarea aria-label="Второе"></textarea>');
+  await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll('textarea');
+    const save = document.querySelector('#save');
+    second.oninput = () => {
+      save.disabled = true;
+      setTimeout(() => {
+        if (first.value === '2') first.value = '';
+        save.disabled = false;
+      }, 240);
+    };
+  });
+  const [a, b] = await read();
+  const answers = [{ index: a.index, value: '2' }, { index: b.index, value: '1' }];
+  const result = await invoke('answerQuestion', { answers });
+  assert.equal(result.saved, false);
+  assert.match(result.reason, /изменился до сохранения/);
+  assert.equal(await page.evaluate(() => window.saved), 0);
+  await page.locator('textarea').last().fill('');
+  await read();
+  await submit([{ index: a.index, value: '1' }, answers[1]]);
+});
+
 test('слова в тексте сохраняются в нужных пропусках после замены полей', async t => {
   const { page, read, submit } = await fixture(t, 'textGaps', 'Впишите в пропуски подходящее по смыслу слово', `
     <section>День сменяется <input>, весна сменяется <input>.</section>
