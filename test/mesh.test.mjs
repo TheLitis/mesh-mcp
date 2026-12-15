@@ -450,6 +450,22 @@ globalThis.countSnapshotsFixture = () => {
   });
   const previous = await act('open', await mesh.inspect(), '07 дек – 13 дек 15 неделя');
   assert.match(previous.views[0].accessibility, /Задание по истории/);
+  const taskLabel = 'Повторить параграф 2 материала к ДЗ';
+  await homeworkTab.evaluate(label => {
+    const link = document.createElement('a');
+    link.href = '/diary/homeworks/homeworks/123_normal';
+    link.textContent = label;
+    link.onclick = event => {
+      event.preventDefault();
+      history.pushState({}, '', link.href);
+      document.body.innerHTML = '<h2>Домашнее задание</h2><p>К уроку История</p><button>Закрыть</button>';
+      setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+        '<button>Перейти</button><button>Перейти</button>'), 380);
+    };
+    document.body.append(link);
+  }, taskLabel);
+  const attached = await act('open', await mesh.inspect(), taskLabel);
+  assert.equal(attached.controls.filter(c => c.label === 'Перейти').length, 2);
   await homeworkTab.evaluate(() => {
     history.pushState({}, '', '/diary/homeworks/homeworks/123_normal');
     document.body.innerHTML = '<h2>Домашнее задание</h2><button>Закрыть</button><div>Logo</div>';

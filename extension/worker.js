@@ -604,7 +604,9 @@ async function act(method, args) {
   }
   if (method === 'open' && diaryUrl.test(tab.url)) {
     if (item.url?.includes('/homeworks/homeworks/')) {
-      const material = /выполнить (?:задание|тест)/iu.test(item.label);
+      // Free-form descriptions can precede the attachment count. The lesson
+      // heading appears before the buttons for these materials are rendered.
+      const material = /выполнить (?:задание|тест)|\d+\s+материал(?:а|ов)?\s+к\s+ДЗ/iu.test(item.label);
       await waitForPage(/^\/diary\/homeworks\//, material
         ? /^(?:Перейти|Результат|Материал недоступен)$/imu
         : /^(?:К уроку .+|Материалы|Ответ на домашнее задание)$/imu, material ? 1500 : 900);
