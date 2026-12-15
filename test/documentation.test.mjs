@@ -6,7 +6,8 @@ const root = new URL('../', import.meta.url);
 const read = file => readFile(new URL(file, root), 'utf8');
 
 test('illustrated guides link to the current ZIP and include local images and motion alternatives', async () => {
-  const { version } = JSON.parse(await read('package.json'));
+  const version = (await read('stable-version.txt')).trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
   const archive = '/releases/download/v' + version + '/Mesh-MCP-' + version + '-win-x64.zip';
   for (const file of ['README.md', 'docs/installation.md', 'PRIVACY.md', 'docs/demos.md']) {
     const source = await read(file);
