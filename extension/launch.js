@@ -22,7 +22,7 @@ export async function launchInPlace(marker, library = false) {
   let closed = false;
   let clicking = false;
   let redirected;
-  const userEvents = ['pointerdown', 'keydown', 'wheel', 'click', 'auxclick'];
+  const userEvents = ['pointerdown', 'keydown', 'click', 'auxclick', 'beforeinput', 'input', 'drop'];
   const locationProxy = {
     assign(value) { intercept(value); },
     replace(value) { intercept(value); },
@@ -84,6 +84,21 @@ export async function launchInPlace(marker, library = false) {
   }
   function interrupt(event) {
     if (!event.isTrusted) return;
+    // A touch pan begins with pointerdown. A tap also emits a trusted click.
+    if (event.type === 'pointerdown' && (event.pointerType === 'touch' ||
+        event.clientX >= document.documentElement.clientWidth ||
+        event.clientY >= document.documentElement.clientHeight)) return;
+    // Scripted checkbox clicks also emit trusted input events. Track native
+    // edits to fields (including wheel changes to a number), not wheel motion.
+    if (event.type === 'input' && !event.target.matches?.('input[type=number],input[type=range],select')) return;
+    if (event.type === 'keydown') {
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
+      const scrollKey = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key);
+      const control = 'input,textarea,select,[contenteditable=true],[contenteditable=""],[draggable=true],' +
+        '[role=radio],[role=checkbox],[role=combobox],[role=listbox],[role=option],[role=slider],[role=tab],[role=textbox]';
+      if (scrollKey && !event.target.closest?.(control) &&
+          !(event.key === ' ' && event.target.closest?.('button,summary,[role=button]'))) return;
+    }
     // Restore synchronously before the page processes the user's real click.
     restore();
     resolve({ interrupted: true });

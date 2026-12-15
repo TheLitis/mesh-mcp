@@ -438,6 +438,25 @@ globalThis.countSnapshotsFixture = () => {
   }
   assert.ok(homeworkView.controls.some(control => control.label === 'Прошедшие'));
   assert.match(homeworkView.views[0].accessibility, /Задание по физике/);
+  await homeworkTab.evaluate(() => {
+    const week = document.createElement('button');
+    week.innerText = '07 дек – 13 дек 15 неделя';
+    week.onclick = () => {
+      const area = document.querySelector('section');
+      area.replaceChildren();
+      setTimeout(() => { area.innerHTML = '<h2>Понедельник, 7 декабря</h2><p>Задание по истории</p>'; }, 350);
+    };
+    document.body.append(week);
+  });
+  const previous = await act('open', await mesh.inspect(), '07 дек – 13 дек 15 неделя');
+  assert.match(previous.views[0].accessibility, /Задание по истории/);
+  await homeworkTab.evaluate(() => {
+    history.pushState({}, '', '/diary/homeworks/homeworks/123_normal');
+    document.body.innerHTML = '<h2>Домашнее задание</h2><button>Закрыть</button><div>Logo</div>';
+  });
+  assert.equal((await mesh.inspect()).status, 'page_loading_or_empty');
+  await homeworkTab.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button>Перейти</button>'));
+  assert.equal((await mesh.inspect()).status, 'ok');
   assert.equal((await windowsState()).find(window => window.focused)?.activeId, personalId);
   const material = new URL('/diary/task-material', diaryUrl).href;
   await homeworkTab.goto(material);

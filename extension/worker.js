@@ -316,8 +316,12 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
         .split('\n').filter(line => line.trim() && !/^(?:Ваш ответ отправлен|Draggable item\b)/u.test(line)).join('\n');
     }
   }
-  const examLoading = isExam(tab.url) &&
+  const authorizing = isExam(tab.url) && !assessment &&
+    assessmentTexts.some(body => /^Проверка авторизации[.…]*\s*$/imu.test(body ?? ''));
+  const examLoading = authorizing || isExam(tab.url) &&
     assessmentTexts.some(body => /^Нужно немного подождать\s*$/imu.test(body ?? ''));
+  const pendingCard = isDiary && /\/homeworks\/homeworks\/\d+_normal/.test(tab.url) &&
+    assessmentTexts.some(body => /(?:^|\n)Домашнее задание(?:\s+(?:Закрыть|Logo))*\s*$/iu.test(body ?? ''));
   const result = isExam(tab.url) ? describeGrading(assessmentTexts) : undefined;
   if (isExam(tab.url)) {
     const canResume = controls.some(control => !control.disabled && /^Продолжить прохождение/iu.test(control.label));
@@ -335,8 +339,10 @@ async function read({ start = 0, limit = 100, includeImages = false, includeMedi
     await saveWorkspace(tab.id, frames.find(frame => frame.frameId === 0)?.documentId, false);
   }
   return {
-    status: !examLoading && (controls.length || views.some(view => view.scoreCandidates.length)) ? 'ok' : 'page_loading_or_empty',
+    status: !pendingCard && !examLoading && (controls.length || views.some(view => view.scoreCandidates.length)) ? 'ok' : 'page_loading_or_empty',
     snapshotId, views, images, mediaPayloads, totalControls: controls.length,
+    ...(authorizing && { launchStatus: { status: 'authorizing',
+      hint: 'МЭШ проверяет вход. Если экран не меняется, вернитесь к заданию через mesh_homework и откройте материал из карточки.' } }),
     ...(assessment && { assessment }),
     ...(result && { result }),
     ...(search && { matchingControls: matchingControls.length }),
@@ -387,6 +393,9 @@ async function canNavigateWorkspace(tab) {
     if (!sameExam(tab, previous) || previous.documentId !== documentId) return false;
     tabId = tab.id;
     const exam = await read({ includeMedia: false, includeText: false, limit: 0 });
+    // Let the agent reopen the assignment from the diary without replacing
+    // a player that could still finish authenticating in the background.
+    if (exam.launchStatus?.status === 'authorizing') return false;
     if (exam.status === 'page_loading_or_empty' && !exam.assessment) {
       throw new Error('Плеер ещё загружается. Повторите вызов Дневника после загрузки.');
     }
@@ -599,7 +608,7 @@ async function act(method, args) {
       await waitForPage(/^\/diary\/homeworks\//, material
         ? /^(?:Перейти|Результат|Материал недоступен)$/imu
         : /^(?:К уроку .+|Материалы|Ответ на домашнее задание)$/imu, material ? 1500 : 900);
-    } else if (/^(?:Ближайшие|Прошедшие)$/u.test(item.label)) {
+    } else if (/^(?:Ближайшие|Прошедшие|\d{1,2} [а-яё]+ [–—-] \d{1,2} [а-яё]+ \d{1,2} неделя)$/iu.test(item.label)) {
       await waitForDiary('Задания');
     }
   }
@@ -722,6 +731,15 @@ async function execute({ method, args }) {
     return { total: tabs.length, managed: managed.length, events: { ...tabEvents } };
   }
   if (method === 'read') {
+    // Extension reloads discard in-memory cursors. Resume the exact document
+    // we last managed instead of navigating a pending attempt to the diary.
+    if (tabId === undefined && !args.challengeId) {
+      await restoreWorkspace();
+      if (savedWorkspace?.id === diaryTabId && diaryTabId !== undefined) {
+        const frame = await chrome.webNavigation.getFrame({ tabId: diaryTabId, frameId: 0 }).catch(() => undefined);
+        if (frame?.documentId === savedWorkspace.documentId) tabId = diaryTabId;
+      }
+    }
     if (args.challengeId) {
       if (!/^\d{1,15}$/.test(args.challengeId)) throw new Error('Некорректный номер теста.');
       const base = 'https://uchebnik.mos.ru/exam/challenge/' + args.challengeId;

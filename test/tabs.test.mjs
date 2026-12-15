@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { launchInPlace } from '../extension/launch.js';
+import { meshDom } from '../extension/dom.js';
 
 const chromeOnly = { skip: !existsSync(chromium.executablePath()) && 'Установите Chromium через playwright install chromium' };
 
@@ -43,6 +44,10 @@ globalThis.recover = async () => {
 };
 globalThis.prune = () => pruneTests(-1);
 globalThis.counts = () => dispatch({ method: 'tabCounts', args: {} });
+globalThis.resumeRead = () => {
+  tabId = diaryTabId = savedWorkspace = snapshot = undefined;
+  return dispatch({ method: 'read', args: {} });
+};
 `);
   context = await chromium.launchPersistentContext(join(tmp, 'profile'), {
     channel: 'chromium', args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
@@ -56,6 +61,18 @@ globalThis.counts = () => dispatch({ method: 'tabCounts', args: {} });
   const id = await worker.evaluate(url => claim(url), url);
   assert.equal(await worker.evaluate(() => recover()), id);
   assert.equal(await worker.evaluate(id => canReuse(id), id), true);
+  const resumed = await worker.evaluate(() => resumeRead());
+  assert.equal(resumed.views[0].url, url);
+  assert.equal(await worker.evaluate(() => selectedFixture()), id);
+  await page.addStyleTag({ content: 'body{min-height:3200px}' });
+  await page.mouse.wheel(0, 360);
+  await page.waitForFunction(() => window.scrollY > 0);
+  assert.equal(await worker.evaluate(id => canReuse(id), id), true);
+  await page.evaluate(() => { document.querySelector('button').innerText = 'Проверка авторизации...'; });
+  const waiting = await worker.evaluate(() => readFixture());
+  assert.equal(waiting.status, 'page_loading_or_empty');
+  assert.equal(waiting.launchStatus.status, 'authorizing');
+  await page.evaluate(() => { document.querySelector('button').innerText = 'Приступить'; });
 
   await page.getByText('Приступить').click();
   assert.equal(await worker.evaluate(id => canReuse(id), id), false);
@@ -138,7 +155,13 @@ test('при запуске перехватывается только ожид
       setTimeout(() => window.open('/api/launcher/v1/launch?test'), 2900);
     };
   });
-  assert.deepEqual(await page.evaluate(launchInPlace, 'demo'), { url: 'https://school.mos.ru/api/launcher/v1/launch?test' });
+  await page.addStyleTag({ content: 'body{min-height:3200px}' });
+  const launch = page.evaluate(launchInPlace, 'demo');
+  await page.waitForFunction(() => window.open !== window.fixtureOpen);
+  await page.mouse.wheel(0, 320);
+  await page.waitForFunction(() => scrollY > 0);
+  await page.keyboard.press('PageDown');
+  assert.deepEqual(await launch, { url: 'https://school.mos.ru/api/launcher/v1/launch?test' });
   assert.deepEqual(await page.evaluate(() => window.opened), ['/other']);
   await page.evaluate(() => {
     const button = document.querySelector('button');
@@ -151,4 +174,51 @@ test('при запуске перехватывается только ожид
   assert.deepEqual(await pending, { interrupted: true });
   assert.deepEqual(await page.evaluate(() => window.opened), ['/other', '/api/launcher/v1/launch?user']);
   assert.equal(await page.evaluate(() => window.open === window.fixtureOpen), true);
+});
+
+test('прокрутка сохраняет снимок, ручной выбор и редактирование прерывают действие', chromeOnly, async t => {
+  const browser = await chromium.launch({ channel: 'chromium' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><body style="height:5000px"><button>Далее</button><input type="checkbox"><input type="text"></body>' }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'window.runMesh = ' + meshDom.toString() });
+  const read = () => page.evaluate(() => window.runMesh('read', { snapshotId: 'live' }));
+  const open = () => page.evaluate(() => window.runMesh('open', { snapshotId: 'live', index: 0 }));
+  await read();
+  await page.mouse.wheel(0, 500);
+  await page.waitForFunction(() => scrollY > 0);
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Home');
+  await open();
+  await read();
+  await page.locator('[type=checkbox]').click();
+  await assert.rejects(open(), /Вы начали работать/);
+  await page.locator('[type=text]').focus();
+  await read();
+  await page.keyboard.insertText('Текст');
+  await assert.rejects(open(), /Вы начали работать/);
+});
+
+test('колесо во время ожидания подтверждения не отменяет сохранение', chromeOnly, async t => {
+  const browser = await chromium.launch({ channel: 'chromium' });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body:
+    '<!doctype html><main style="height:5000px"><p>ЗАДАНИЕ 1</p><p>Введите ответ в текстовое поле</p>' +
+    '<textarea></textarea><button onclick="window.saving = true">Ответить</button></main>' }));
+  await page.goto('https://uchebnik.mos.ru/exam/challenge/1');
+  await page.addScriptTag({ content: 'window.runMesh = ' + meshDom.toString() });
+  const result = page.evaluate(async () => {
+    const snapshotId = 'save';
+    const { controls } = await window.runMesh('read', { snapshotId });
+    const index = controls.findIndex(c => c.editable);
+    return window.runMesh('answerQuestion', { snapshotId, answers: [{ index, value: '42' }] });
+  });
+  await page.waitForFunction(() => window.saving);
+  await page.mouse.wheel(0, 480);
+  await page.waitForFunction(() => scrollY > 0);
+  await page.evaluate(() => { document.querySelector('button').textContent = 'Изменить ответ'; });
+  assert.deepEqual(await result, { applied: 1, saved: true, advanced: false });
 });
