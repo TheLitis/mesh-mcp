@@ -609,7 +609,7 @@ async function act(method, args) {
       const material = /выполнить (?:задание|тест)|\d+\s+материал(?:а|ов)?\s+к\s+ДЗ/iu.test(item.label);
       await waitForPage(/^\/diary\/homeworks\//, material
         ? /^(?:Перейти|Результат|Материал недоступен)$/imu
-        : /^(?:К уроку .+|Материалы|Ответ на домашнее задание)$/imu, material ? 1500 : 900);
+        : /^(?:К уроку .+|Материалы|Ответ на домашнее задание)$/imu, material ? 3500 : 900);
     } else if (/^(?:Ближайшие|Прошедшие|\d{1,2} [а-яё]+ [–—-] \d{1,2} [а-яё]+ \d{1,2} неделя)$/iu.test(item.label)) {
       await waitForDiary('Задания');
     }

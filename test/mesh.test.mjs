@@ -460,7 +460,7 @@ globalThis.countSnapshotsFixture = () => {
       history.pushState({}, '', link.href);
       document.body.innerHTML = '<h2>Домашнее задание</h2><p>К уроку История</p><button>Закрыть</button>';
       setTimeout(() => document.body.insertAdjacentHTML('beforeend',
-        '<button>Перейти</button><button>Перейти</button>'), 380);
+        '<button>Перейти</button><button>Перейти</button>'), 1900);
     };
     document.body.append(link);
   }, taskLabel);
