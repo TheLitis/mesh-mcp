@@ -78,7 +78,7 @@ try {
     $extension = Join-Path $app 'extension'
     $runtime = Join-Path $stage "payload\runtime\node-v$nodeVersion"
     New-Item -ItemType Directory -Force -Path $scripts, $extension, $runtime | Out-Null
-    foreach ($file in @('Install.cmd','horizon.png','Wizard.ps1', 'Install.ps1','Uninstall.cmd','Setup.ps1','Pair.cmd')) {
+    foreach ($file in @('Install.cmd','horizon.png','Wizard.ps1', 'Install.ps1','Uninstall.cmd','Setup.ps1','Pair.cmd','AutoUpdate.cmd')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
     }
     foreach ($file in @('package.json','package-lock.json','README.md','CHANGELOG.md','ROADMAP.md','LICENSE','CONTRIBUTING.md','SECURITY.md','PRIVACY.md')) {
@@ -86,7 +86,13 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repo 'src') -Destination $app -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $app -Recurse
-    foreach ($file in @('manifest.json','worker.js','dom.js','launch.js','assessment.js','media.js','sky.png','horizon.png','popup.html','popup.css','popup.js')) {
+    $extRoot = Join-Path $repo 'extension'
+    foreach ($js in Get-ChildItem -LiteralPath $extRoot -Recurse -File -Filter '*.js') {
+        $dest = Join-Path $extension $js.FullName.Substring($extRoot.Length + 1)
+        New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
+        Copy-Item -LiteralPath $js.FullName -Destination $dest
+    }
+    foreach ($file in @('manifest.json','sky.png','horizon.png','popup.html','popup.css')) {
         Copy-Item -LiteralPath (Join-Path $repo "extension\$file") -Destination $extension
     }
     $icons = New-Item -ItemType Directory -Path (Join-Path $extension 'icons')
@@ -98,6 +104,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo "scripts\$file") -Destination $scripts
     }
 
+    foreach ($file in @('Update.ps1','update.mjs','Setup.ps1','release-key.asc')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $scripts
+    }
     $nodeArchive = [IO.Compression.ZipFile]::OpenRead($nodeZip)
     try {
         foreach ($file in @('node.exe','LICENSE')) {
@@ -111,7 +120,7 @@ try {
 
     if ($sign) {
         foreach ($script in @('Wizard.ps1', 'Install.ps1', 'Setup.ps1', 'payload\app\scripts\install-background-bridge.ps1',
-                'payload\app\scripts\start-bridge.vbs')) {
+                'payload\app\scripts\Update.ps1','payload\app\scripts\Setup.ps1','payload\app\scripts\start-bridge.vbs')) {
             Set-MeshScriptSignature (Join-Path $stage $script)
         }
     }

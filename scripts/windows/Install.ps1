@@ -4,6 +4,7 @@
     [switch] $SkipStartup,
     [switch] $SkipCodex,
     [switch] $SkipClaude,
+    [string] $ExpectedVersion,
     [Collections.Concurrent.ConcurrentQueue[object]] $ProgressQueue,
     [switch] $Uninstall
 )
@@ -39,6 +40,10 @@ try {
 
     if ($runtimeSrc.Name -notmatch '^node-v\d+\.\d+\.\d+$') { throw 'Неизвестный каталог Node.js.' }
     $hadApp = Test-Path -LiteralPath $app
+    if ($ExpectedVersion -and (!$hadApp -or
+        (Get-Content -Raw -LiteralPath (Join-Path $app 'package.json') | ConvertFrom-Json).version -ne $ExpectedVersion)) {
+        throw 'Установка изменилась во время загрузки.'
+    }
     if ($hadApp) {
         $current = Get-Item -LiteralPath $app
         if (($current.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
@@ -72,6 +77,7 @@ try {
         $pendingApp = Join-Path $stage 'app'
         $backup = Join-Path $stage 'previous'
         $settings = @{ token = $token; autoConnect = $true }
+        $settings.issuedAt = if ($existing.issuedAt) { $existing.issuedAt } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
         if ($existing.storePair) { $settings.storePair = $existing.storePair }
         $settings = $settings | ConvertTo-Json -Compress
         try {
@@ -153,6 +159,10 @@ try {
     if ($Uninstall) {
         if ($failed) { throw 'Проверьте регистрации клиентов и повторите удаление.' }
         Remove-SetupDirectory $app $root 'app'
+        foreach ($file in @('auto-update.enabled','last-update.txt')) {
+            $path = Join-Path $root $file
+            if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
+        }
         foreach ($folder in Get-ChildItem -LiteralPath $runtimeRoot -Directory) {
             $candidate = Join-Path $folder.FullName 'node.exe'
             if ((Test-ManagedRuntime $candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {

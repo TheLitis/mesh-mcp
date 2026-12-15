@@ -55,6 +55,18 @@ if (op === 'get') {
 else process.exit(2);
 '@
     Invoke-TestSetup
+    if (!(Test-Path -LiteralPath (Join-Path $folder 'AutoUpdate.cmd'))) { throw 'Missing update command.' }
+    $updater = Join-Path $root 'app\scripts\Update.ps1'
+    $flag = Join-Path $root 'auto-update.enabled'
+    if (Test-Path -LiteralPath $flag) { throw 'Updates enabled without consent.' }
+    & $windowsShell -NoProfile -ExecutionPolicy Bypass -File $updater -Mode Automatic
+    if ($LASTEXITCODE -or (Test-Path -LiteralPath (Join-Path $root 'last-update.txt'))) { throw 'Unexpected update check.' }
+    Set-Content -LiteralPath $flag -Value '1'
+    & $windowsShell -NoProfile -ExecutionPolicy Bypass -File $updater -Mode Disable
+    if ($LASTEXITCODE -or (Test-Path -LiteralPath $flag)) { throw 'Failed to disable updates.' }
+    $module = Join-Path $root 'app\scripts\update.mjs'
+    & $env:MESH_TEST_NODE --input-type=module -e "import {pathToFileURL} from 'node:url'; const {newer}=await import(pathToFileURL(process.argv[2])); if(!newer('0.13.0','0.12.9')||newer('0.12.9','0.13.0')||newer('0.13.0','0.13.0'))process.exit(1)" fixture $module
+    if ($LASTEXITCODE) { throw 'Updater dependency or version test failed.' }
     if (!(Test-Path -LiteralPath (Join-Path $folder 'Pair.cmd'))) { throw 'Missing pairing command.' }
     $initial = Get-Content -Raw -LiteralPath $pairing | ConvertFrom-Json
     $store = @{ origin = 'chrome-extension://' + ('a' * 32); token = 'b' * 64 }
@@ -73,7 +85,7 @@ else process.exit(2);
     Invoke-TestSetup
     if (Test-Path -LiteralPath $old) { throw 'Obsolete file left behind.' }
     $updated = Get-Content -Raw -LiteralPath $pairing | ConvertFrom-Json
-    if ($updated.token -cne $initial.token -or $updated.storePair.token -cne $store.token -or
+    if (!$initial.issuedAt -or $updated.issuedAt -ne $initial.issuedAt -or $updated.token -cne $initial.token -or $updated.storePair.token -cne $store.token -or
         $updated.storePair.origin -cne $store.origin) { throw 'Pairing changed during upgrade.' }
     $key = (Get-FileHash -LiteralPath $pairing).Hash
     foreach ($file in @($codex,$claude)) {
