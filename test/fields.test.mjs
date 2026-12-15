@@ -91,6 +91,23 @@ test('слова в тексте сохраняются в нужных проп
   assert.deepEqual(await page.locator('input').evaluateAll(fields => fields.map(f => f.value)), ['ночью', 'летом']);
 });
 
+test('выбор варианта ждёт доступности кнопки без повторного нажатия', async t => {
+  const { page, read, submit } = await fixture(t, 'dropdownGaps', 'Выберите один вариант в выпадающем списке',
+    '<label><input type="radio" name="choice">А</label><label><input type="radio" name="choice">Б</label>');
+  await page.evaluate(() => {
+    const save = document.querySelector('#save');
+    save.disabled = true;
+    window.clicks = 0;
+    document.querySelector('input').onclick = () => {
+      window.clicks++;
+      setTimeout(() => { save.disabled = false; }, 250);
+    };
+  });
+  const [first] = await read();
+  await submit([{ index: first.index }]);
+  assert.equal(await page.evaluate(() => window.clicks), 1);
+});
+
 test('списки в тексте распознаются до общего выбора и переживают перерисовку', async t => {
   const { page, read, submit } = await fixture(t, 'dropdownGaps', 'Выберите один вариант в выпадающем списке', `
     <section>Север <select aria-label="А"><option>Тепло</option><option>Холодно</option></select>

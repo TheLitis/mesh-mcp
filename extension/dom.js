@@ -955,7 +955,7 @@ export async function meshDom(method, args) {
     }
     // Let asynchronous validation finish before rechecking every value and placement.
     const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
-    if ((verifyPlacement || ordinary.some(answer => isField(snapshot.entries[answer.index]))) && !saveButton()) {
+    if (!saveButton()) {
       await waitForChange(() => Boolean(saveButton()));
       if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
     }
