@@ -288,6 +288,11 @@ test('сохраняет пакет сортировки и пропусков �
           if (mode === 'reject' && slot === '1') return;
           values[slot] = carried;
           pool.splice(pool.indexOf(carried), 1);
+          if (values.every(Boolean)) {
+            const save = document.querySelector('#save');
+            save.disabled = true;
+            setTimeout(() => { save.disabled = false; }, 650);
+          }
           draw();
         };
         draw();

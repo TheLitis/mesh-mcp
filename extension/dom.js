@@ -953,9 +953,10 @@ export async function meshDom(method, args) {
     if (heading() !== original || location.href !== snapshot.url) {
       return finish(applied, false, false, 'Вопрос изменился до сохранения.');
     }
-    // Let asynchronous field validation finish before rechecking every value.
-    if (ordinary.some(answer => isField(snapshot.entries[answer.index])) && !button('Ответить')) {
-      await waitForChange(() => Boolean(button('Ответить')));
+    // Let asynchronous validation finish before rechecking every value and placement.
+    const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
+    if ((verifyPlacement || ordinary.some(answer => isField(snapshot.entries[answer.index]))) && !saveButton()) {
+      await waitForChange(() => Boolean(saveButton()));
       if (snapshot.inputRevision !== inputRevision()) return finish(applied, false, false, interrupted);
     }
     try {
@@ -991,7 +992,6 @@ export async function meshDom(method, args) {
       save.click();
       check();
     });
-    const saveButton = () => button('Ответить') || (verifyPlacement && dirty() && button('Изменить ответ'));
     const save = saveButton();
     if (!save) return finish(applied, false, false, 'Кнопка «Ответить» недоступна.');
     const saved = await confirmSave(save);
